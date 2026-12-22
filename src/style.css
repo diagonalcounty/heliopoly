@@ -149,6 +149,26 @@ html.native-shell #app {
   cursor: pointer;
 }
 
+.sound-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #121a30;
+  color: var(--text);
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.sound-toggle.is-off {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
 .top h1 {
   margin: 0;
   font-size: 1.25rem;
