@@ -1,4 +1,8 @@
 import { heuristicAI } from "./core/agents";
+import { cue } from "./audio";
+import { installAudioUnlock, unlockAudio } from "./audio/sfx";
+import { isSoundOn, setSoundOn } from "./audio/settings";
+
 import { createV0Board, getNode, isPurchasable, nodeList } from "./core/board";
 import { formatMoney } from "./core/currency";
 import {
@@ -67,6 +71,7 @@ import {
   type AiDifficulty,
   type DuelStance,
   type GameState,
+  type DuelResult,
   type Player,
   type PlayerAction,
   type PropellantId,
@@ -461,6 +466,45 @@ if (animSpeedSelect) {
     if (isAnimSpeedId(v)) saveAnimSpeed(v);
   });
 }
+
+installAudioUnlock();
+const soundToggle = document.getElementById(
+  "sound-toggle",
+) as HTMLButtonElement | null;
+function paintSoundToggle(): void {
+  if (!soundToggle) return;
+  const on = isSoundOn();
+  soundToggle.setAttribute("aria-pressed", String(on));
+  soundToggle.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+  soundToggle.title = on ? "Sound on" : "Sound off";
+  soundToggle.classList.toggle("is-off", !on);
+  const icon = soundToggle.querySelector(".sound-toggle-icon");
+  if (icon) icon.textContent = on ? "🔊" : "🔇";
+}
+if (soundToggle) {
+  paintSoundToggle();
+  soundToggle.addEventListener("click", () => {
+    unlockAudio();
+    setSoundOn(!isSoundOn());
+    paintSoundToggle();
+    if (isSoundOn()) cue("botJoin", "tap");
+  });
+}
+
+// Soft tap on primary buttons; skipped where a dedicated sound already plays.
+document.addEventListener("click", (ev) => {
+  const t = (ev.target as Element | null)?.closest?.("button");
+  if (!t || t.id === "sound-toggle" || t.disabled) return;
+  if (t.closest("#pipes-grid, #tiles-grid, #botevo-grid, #urp-root")) return;
+  if (t.id === "botevo-drop" || t.id === "btn-roll" || t.id === "btn-buy") return;
+  if (
+    t.classList.contains("primary") ||
+    t.classList.contains("lab-launch") ||
+    t.classList.contains("handbook-launch")
+  ) {
+    cue("uiTap", "tap");
+  }
+});
 
 const gameplayModeSelect = document.getElementById(
   "gameplay-mode",
@@ -1011,6 +1055,7 @@ async function animatePath(
   const passMs = ai ? DWELL_AI_PASS_MS : DWELL_PASS_MS;
   for (const frame of frames) {
     visualNode[playerId] = frame.nodeId;
+    cue("hop", "hop");
     drawBoard();
     await sleep(frame.passThrough ? passMs : stopMs);
   }
@@ -1080,6 +1125,7 @@ async function animateDicePair(
   d2El: HTMLElement,
   final: { d1: number; d2: number },
 ): Promise<void> {
+  cue("diceRoll", "tap");
   if (animSpeed === "instant") {
     setDie(d1El, final.d1, false);
     setDie(d2El, final.d2, false);
@@ -1423,6 +1469,19 @@ function isFreshDuelResult(before: GameState, after: GameState): boolean {
  * Always returns a state with `lastDuelResult` cleared after dismiss so the
  * next duel is not skipped when callers assign `state = after` (#52).
  */
+function playDuelResultSound(r: DuelResult, s: GameState): void {
+  cue("duelClash", "clash");
+  const human = s.players.find((p) => p.agent === "human");
+  if (!human || r.outcome === "tie") return;
+  const mine = r.winnerName === human.name;
+  const involved = mine || r.loserName === human.name;
+  if (!involved) return;
+  window.setTimeout(
+    () => (mine ? cue("duelWin", "win") : cue("gameLoss", "lose")),
+    260,
+  );
+}
+
 async function presentNewDuelResult(
   before: GameState,
   after: GameState,
@@ -1432,6 +1491,7 @@ async function presentNewDuelResult(
   }
   state = after;
   render();
+  playDuelResultSound(after.lastDuelResult, after);
   await maybeShowDuelResult(after);
   if (tableIsAllAi(after)) {
     await sleep(700);
@@ -1494,6 +1554,13 @@ function renderEndBooks(s: GameState, winner: Player | undefined): void {
 function showEndScreen(s: GameState): void {
   submitGameTelemetry(s);
   const winner = s.players.find((p) => p.id === s.winnerId);
+  const humanSeat = s.players.find((p) => p.agent === "human");
+  if (humanSeat) {
+    if (winner?.id === humanSeat.id) cue("gameWin", "win");
+    else cue("gameLoss", "lose");
+  } else if (winner) {
+    cue("gameWin");
+  }
   const kicker = document.querySelector(".end-kicker") as HTMLElement | null;
   if (kicker) {
     kicker.textContent = winner
@@ -1563,6 +1630,11 @@ async function applyActionAnimated(
   const actor = currentPlayer(before);
   const from = actor.position;
   let after = applyAction(before, action);
+
+  if (action.type === "roll") cue("diceRoll", "tap");
+  if (action.type === "buy" && after.owners !== before.owners) {
+    cue("claim", "claim");
+  }
 
   if (action.type === "move") {
     const afterActor = after.players.find((p) => p.id === actor.id)!;
@@ -2617,6 +2689,10 @@ function urpAssign(index: number): void {
   if (!urpState || urpState.phase !== "playing" || urpPaused) return;
   const result = assignUrpTower(urpState, index);
   urpState = result.state;
+  if (result.sfx === "ok") cue("urpOk", "tap");
+  else if (result.sfx === "bad" || result.sfx === "over") cue("urpBad", "bad");
+  else if (result.sfx === "bar") cue("claim", "claim");
+  else if (result.sfx === "promote") cue("puzzleSolve", "win");
   if (result.accepted && result.sfx === "ok") urpStartTimer();
   else if (result.sfx === "bar" || result.sfx === "promote") urpStopTimer();
   renderUrp();
@@ -3000,6 +3076,7 @@ function afterBotEvoLand(): void {
   const sig = botEvoState.justMorphed.slice().sort().join(",");
   if (sig && sig !== botEvoMorphSig) {
     botEvoMorphSig = sig;
+    cue("botEvolve", "claim");
     flyMorphToBar(botEvoState.justMorphed);
     clearBotEvoMorphTimer();
     botEvoMorphTimer = window.setTimeout(() => finishBotEvoMorph(), BOTEVO_MORPH_MS);
@@ -3179,6 +3256,9 @@ function renderBotEvo(): void {
   const landedJoins = joinKeysFor(botEvoState.grid);
   const newJoins = new Set<string>();
   for (const k of landedJoins) if (!botEvoPrevJoins.has(k)) newJoins.add(k);
+  if (newJoins.size > 0 && botEvoState.justMorphed.length === 0) {
+    cue("botJoin", "tap");
+  }
   const newLand = new Set<string>();
   for (const k of occ) if (!botEvoPrevOcc.has(k)) newLand.add(k);
 
@@ -3312,6 +3392,7 @@ function showBotEvoStageCard(n: BotStage, isContinue: boolean): void {
   clearBotEvoTimer();
   botEvoFaces.stop();
   botEvoAwaitingStageAck = true;
+  cue("botEvolve", "win");
   paintBotEvoStageCard(n, isContinue);
   hideBotEvoResumeGate();
   botEvoIntroEl.classList.remove("hidden");
@@ -3488,6 +3569,7 @@ function renderPipes(): void {
         btn.addEventListener("click", () => {
           if (!pipesState || pipesState.phase !== "playing") return;
           pipesState = rotateTile(pipesState, rr, cc);
+          cue(pipesState.phase === "won" ? "puzzleSolve" : "puzzleTap", pipesState.phase === "won" ? "win" : "tap");
           renderPipes();
         });
       }
@@ -3530,6 +3612,7 @@ function botEvoDrop(): void {
     return;
   }
   botEvoState = hardDrop(botEvoState);
+  cue("botDrop", "tap");
   renderBotEvo();
   afterBotEvoLand();
 }
@@ -3666,7 +3749,10 @@ function renderTiles(): void {
       const idx = i;
       btn.addEventListener("click", () => {
         if (!tilesState || tilesState.phase !== "playing") return;
+        const prevMoves = tilesState.moves;
         tilesState = slideTile(tilesState, idx);
+        if (tilesState.phase === "won") cue("puzzleSolve", "win");
+        else if (tilesState.moves !== prevMoves) cue("puzzleTap", "tap");
         renderTiles();
       });
     }
