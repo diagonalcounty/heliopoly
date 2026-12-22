@@ -7808,3 +7808,74 @@ html:not(.packaged-app) .support-strip-ios {
 .packaged-app .support-strip {
   display: none;
 }
+
+/* ── Bot Evolution wordless tutorial beats (#358) ──
+   Base rules are each beat's final frame; motion is opt-in below. */
+.botevo-card-visual { display: flex; flex-direction: column; gap: 8px; }
+.botevo-tut { width: 100%; }
+.botevo-tut svg { display: block; width: 100%; height: 100%; }
+.botevo-tut-shell, .botevo-tut-face { position: absolute; inset: 0; }
+.botevo-tut-face { pointer-events: none; }
+.botevo-tut-connect .botevo-tut-stage {
+  position: relative; height: 84px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04); overflow: hidden;
+}
+.botevo-tut-bot { position: absolute; bottom: 4px; width: 36%; aspect-ratio: 1; }
+.botevo-tut-bot.is-l { left: 14%; }
+.botevo-tut-bot.is-r { left: 50%; }
+.botevo-tut-bot .f-sad, .botevo-tut-bot .f-hope { opacity: 0; }
+.botevo-tut-col {
+  position: absolute; left: 50%; top: 0; bottom: 0; width: 22%;
+  transform: translateX(-50%); background: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+.botevo-tut-glow {
+  position: absolute; left: 50%; bottom: 0; width: 70%; aspect-ratio: 1;
+  transform: translate(-50%, 30%);
+  background: radial-gradient(circle, rgba(255, 226, 120, 0.55), transparent 65%);
+  opacity: 0.6;
+}
+.botevo-tut-hand { position: absolute; left: 50%; top: 4px; width: 22px; height: 26px; opacity: 0; transform: translateX(-50%); }
+.botevo-tut-board .botevo-tut-boardrow {
+  --cell: 34px; display: flex; justify-content: center; gap: 3px;
+  padding: 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.04);
+}
+.botevo-tut-bcol {
+  position: relative; width: var(--cell); height: calc(var(--cell) * 1.4);
+  display: flex; align-items: flex-end; justify-content: center;
+  border-radius: 6px; background: rgba(255, 255, 255, 0.07);
+}
+.botevo-tut-bcol.is-new { background: rgba(255, 214, 90, 0.28); box-shadow: 0 0 0 1.5px rgba(255, 214, 90, 0.7); }
+.botevo-tut-bcol.is-latest { background: rgba(255, 214, 90, 0.4); }
+.botevo-tut-mini { position: relative; display: inline-block; width: var(--cell, 34px); aspect-ratio: 1; }
+.botevo-tut-joinrow { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.botevo-tut-chain { display: inline-flex; --cell: 26px; }
+.botevo-tut-chain .botevo-tut-mini { margin-right: -4px; }
+.botevo-tut-arrow { color: #c9a227; font-size: 1.1rem; }
+.botevo-tut-big { position: relative; display: inline-block; width: 56px; aspect-ratio: 1; }
+.botevo-tut-pop.is-extra { filter: drop-shadow(0 0 4px rgba(255, 214, 90, 0.9)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .botevo-tut-connect .botevo-tut-stage { --t: 3.6s; }
+  .botevo-tut-bot.is-l { animation: botevo-tut-slide-l var(--t) ease-in-out infinite; }
+  .botevo-tut-bot.is-r { animation: botevo-tut-slide-r var(--t) ease-in-out infinite; }
+  .botevo-tut-bot .f-sad { animation: botevo-tut-sad var(--t) steps(1, end) infinite; opacity: 1; }
+  .botevo-tut-bot .f-hope { animation: botevo-tut-hope var(--t) steps(1, end) infinite; }
+  .botevo-tut-bot .f-glad { animation: botevo-tut-glad var(--t) steps(1, end) infinite; opacity: 0; }
+  .botevo-tut-glow { animation: botevo-tut-glow var(--t) ease-out infinite; opacity: 0; }
+  .botevo-tut-hand { animation: botevo-tut-tap var(--t) ease-in-out infinite; }
+  .botevo-tut-ring { transform-origin: 20px 12px; animation: botevo-tut-ring var(--t) ease-out infinite; }
+  .botevo-tut-bcol.is-new { animation: botevo-tut-col 4.2s ease-out infinite; animation-delay: calc(var(--i) * 0.5s); }
+  .botevo-tut-pop { animation: botevo-tut-pop 4.2s cubic-bezier(.3, 1.6, .5, 1) infinite; animation-delay: calc(var(--i) * 0.28s); }
+  .botevo-tut-big { animation: botevo-tut-pop 4.2s cubic-bezier(.3, 1.6, .5, 1) infinite; animation-delay: calc(var(--n) * 0.28s); }
+}
+@keyframes botevo-tut-slide-l { 0%, 55% { transform: translateX(-39%); } 70%, 100% { transform: none; } }
+@keyframes botevo-tut-slide-r { 0%, 55% { transform: translateX(39%); } 70%, 100% { transform: none; } }
+@keyframes botevo-tut-sad { 0% { opacity: 1; } 30%, 100% { opacity: 0; } }
+@keyframes botevo-tut-hope { 0%, 29% { opacity: 0; } 30%, 69% { opacity: 1; } 70%, 100% { opacity: 0; } }
+@keyframes botevo-tut-glad { 0%, 69% { opacity: 0; } 70%, 100% { opacity: 1; } }
+@keyframes botevo-tut-glow { 0%, 66% { opacity: 0; transform: translate(-50%, 30%) scale(0.6); } 76% { opacity: 1; transform: translate(-50%, 30%) scale(1.1); } 100% { opacity: 0.6; transform: translate(-50%, 30%) scale(1); } }
+@keyframes botevo-tut-tap { 0%, 8% { opacity: 0; transform: translate(-50%, 8px); } 18% { opacity: 0.9; transform: translate(-50%, 0); } 26% { opacity: 0.9; transform: translate(-50%, 6px); } 40%, 100% { opacity: 0; transform: translate(-50%, 6px); } }
+@keyframes botevo-tut-ring { 0%, 22% { opacity: 0; transform: scale(0.5); } 28% { opacity: 1; } 42%, 100% { opacity: 0; transform: scale(1.8); } }
+@keyframes botevo-tut-col { 0% { max-width: 0; opacity: 0; margin-inline: -1.5px; } 12%, 85% { max-width: 40px; opacity: 1; margin-inline: 0; } 100% { max-width: 40px; opacity: 1; } }
+@keyframes botevo-tut-pop { 0% { transform: scale(0); opacity: 0; } 12%, 90% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }

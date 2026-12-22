@@ -75,6 +75,7 @@ import {
   playHint,
   stageTeach,
 } from "./botEvoCopy";
+import { boardGrowHtml, connectDemoHtml, joinRowHtml } from "./botEvoTutorial";
 
 let failed = 0;
 function assert(cond: unknown, msg: string): void {
@@ -643,8 +644,7 @@ assert(!socketsMeet("l-ne", "i", DIR_S), "L-NE has no south pin");
   const t3 = stageTeach(3, false);
   assert(t3.action === "Begin", "first bay Begin");
   assert(t3.title.includes("three"), "Connect 3 teaches three");
-  assert(t3.bodyHtml.includes("three"), "Connect 3 body names three");
-  assert(t3.bodyHtml.includes("one bigger bot"), "Join three says they become one bigger bot");
+  assert(t3.bodyHtml.split(/\s+/).length <= 4, "Connect 3 body is a few words");
   const banned = /blast|battery|cruise|C3|morph|save/i;
   assert(!banned.test(t3.title + t3.bodyHtml), "Connect 3 has no insider contrast");
   const t4 = stageTeach(4, true);
@@ -653,14 +653,25 @@ assert(!socketsMeet("l-ne", "i", DIR_S), "L-NE has no south pin");
   assert(!banned.test(t4.title + t4.bodyHtml), "Connect 4 has no insider contrast");
   const t6 = stageTeach(6, true);
   assert(t6.title.toLowerCase().includes("six"), "Connect 6 teaches six");
+  for (const n of [3, 4, 5, 6] as const) {
+    const t = stageTeach(n, true);
+    assert(t.bodyHtml.split(/\s+/).length <= 4, `stage ${n} body is a few words`);
+    assert(!/javascript|typescript|svg|css|html|canvas|vite/i.test(t.title + t.bodyHtml), `stage ${n} copy has no tech talk`);
+  }
+  assert(mouthFrownIsDrawn(), "frown mouth path exists");
+  assert(connectDemoHtml().includes("botevo-mouth-frown"), "connect demo uses the frown");
+  assert(connectDemoHtml().includes('aria-label="'), "connect demo has an aria-label");
+  for (const n of [4, 5, 6] as const) {
+    const board = boardGrowHtml(n);
+    assert((board.match(/botevo-tut-bcol/g) || []).length === n, `board shows ${n} columns`);
+    assert((board.match(/ is-new/g) || []).length === n - 3 && board.includes("is-latest"), `board highlights new columns at ${n}`);
+    const row = joinRowHtml(n);
+    assert((row.match(/botevo-tut-pop/g) || []).length === n, `join row shows ${n} bots`);
+    assert(board.includes('aria-label="') && row.includes('aria-label="'), `stage ${n} visuals have aria-labels`);
+  }
   const h3 = playHint(3);
-  assert(
-    h3 ===
-      "Bots fall as they are and do not turn. Tap a column to aim it. Join 3 that touch. They become one bigger bot. Later the board gets wider.",
-    "in-play hint for 3",
-  );
+  assert(h3 === "Tap a column. Join 3.", "in-play hint for 3");
   assert(h3.includes("Join 3"), "in-play hint uses Join 3");
-  assert(!h3.includes("chain of 5"), "no leftover chain of 5 on Connect 3");
   assert(!banned.test(h3), "hint has no insider contrast");
   const h5 = playHint(5);
   assert(h5.includes("Join 5"), "in-play hint updates at 5");
@@ -788,3 +799,9 @@ if (failed) {
   throw new Error(`${failed} botEvolution assertion(s) failed`);
 }
 console.log("\nbotEvolution tests passed");
+
+function mouthFrownIsDrawn(): boolean {
+  const frown = botFaceSvg("#fff", { look: "c", mouth: "frown", blink: false }, "t");
+  const smile = botFaceSvg("#fff", { look: "c", mouth: "smile", blink: false }, "t");
+  return frown.includes("botevo-mouth-frown") && frown !== smile;
+}

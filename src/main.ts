@@ -161,6 +161,11 @@ import {
   stageTeach,
 } from "./lab/botEvoCopy";
 import {
+  boardGrowHtml,
+  connectDemoHtml,
+  joinRowHtml,
+} from "./lab/botEvoTutorial";
+import {
   BotEvoFaceDirector,
   appendBotFace,
   type FaceHost,
@@ -645,6 +650,7 @@ const botEvoKeepBtn = document.getElementById("botevo-keep") as HTMLButtonElemen
 const botEvoStartOverBtn = document.getElementById("botevo-start-over") as HTMLButtonElement;
 const botEvoCardTitleEl = document.getElementById("botevo-card-title")!;
 const botEvoCardBodyEl = document.getElementById("botevo-card-body")!;
+const botEvoCardVisualEl = document.getElementById("botevo-card-visual")!;
 const botEvoHintEl = document.getElementById("botevo-hint")!;
 const pipesRoot = document.getElementById("pipes-root")!;
 const pipesGridEl = document.getElementById("pipes-grid")!;
@@ -3305,6 +3311,8 @@ function paintBotEvoStageCard(n: BotStage, isContinue: boolean): void {
   const teach = stageTeach(n, isContinue);
   botEvoCardTitleEl.textContent = teach.title;
   botEvoCardBodyEl.innerHTML = teach.bodyHtml;
+  botEvoCardVisualEl.innerHTML =
+    n === 3 ? connectDemoHtml() : boardGrowHtml(n) + joinRowHtml(n);
   botEvoBeginBtn.textContent = teach.action;
 }
 
