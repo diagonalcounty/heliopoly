@@ -20,7 +20,7 @@ export function connectLabel(n: number): string {
 export interface StageTeach {
   /** Clerk card heading. */
   title: string;
-  /** Clerk card body (HTML; one quirk, rest procedural). */
+  /** Clerk card body (HTML; a few words at most, visuals carry the lesson). */
   bodyHtml: string;
   /** Begin on first bay; Continue on later bays. */
   action: "Begin" | "Continue";
@@ -38,29 +38,17 @@ export function stageTeach(n: BotStage, isContinue: boolean): StageTeach {
   if (n === 3) {
     return {
       title: "Join three bots",
-      bodyHtml:
-        "Join three bots that touch. They become one bigger bot. Those fill the top row. Bots fall as they are and do not turn. A full column ends the game.",
+      bodyHtml: "Tap a column.",
       action: isContinue ? "Continue" : "Begin",
     };
   }
-  if (n === 6) {
-    return {
-      title: "Hardest job. Join six.",
-      bodyHtml: `The board is <strong>six</strong> across now and stays this wide. Join <strong>${word}</strong> that touch. They become one bigger bot. They still do not turn.`,
-      action: "Continue",
-    };
-  }
   return {
-    title: `Harder job. Join ${word}. Wider board.`,
-    bodyHtml: `The board is ${word} across. Join <strong>${word}</strong> that touch. They become one bigger bot. They still do not turn.`,
+    title: `Join ${word}`,
+    bodyHtml: n === 6 ? "Widest board." : "Wider board.",
     action: "Continue",
   };
 }
 
 export function playHint(n: number): string {
-  const widen =
-    n < 6
-      ? " Later the board gets wider."
-      : " This is as wide as it gets.";
-  return `Bots fall as they are and do not turn. Tap a column to aim it. Join ${n} that touch. They become one bigger bot.${widen}`;
+  return `Tap a column. Join ${n}.`;
 }

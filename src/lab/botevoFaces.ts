@@ -170,7 +170,7 @@ export const LOCKED_FACE = {
 } as const;
 
 export type FaceLookName = "n" | "e" | "s" | "w" | "c";
-export type FaceMouthName = "smile" | "hope" | "neutral";
+export type FaceMouthName = "smile" | "hope" | "neutral" | "frown";
 
 export interface BotFacePaint {
   look: FaceLookName;
@@ -205,6 +205,13 @@ function mouthPathSvg(mouth: FaceMouthName, scale: number, stroke: number): stri
   }
   const half = 14 * s;
   const dip = 10 * s;
+  if (mouth === "frown") {
+    // Mirror of the smile curve: same width and rise, arching upward.
+    const endY = 70 + dip * 0.5 + 1 * s;
+    return (
+      `<path class="botevo-mouth botevo-mouth-frown" d="M${50 - half} ${endY} Q50 ${endY - dip} ${50 + half} ${endY}" fill="none" stroke="var(--botevo-ink, #1a1410)" stroke-width="${stroke}" stroke-linecap="round"/>`
+    );
+  }
   return (
     `<path class="botevo-mouth" d="M${50 - half} 70 Q50 ${70 + dip} ${50 + half} 70" fill="rgba(30,20,15,0.12)" stroke="var(--botevo-ink, #1a1410)" stroke-width="${stroke}" stroke-linecap="round"/>`
   );
