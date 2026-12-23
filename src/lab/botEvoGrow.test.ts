@@ -2,6 +2,9 @@ import {
   BOTEVO_GROW_TOTAL_MS,
   botEvoGrowActive,
   botEvoGrowResumeDelay,
+  BOTEVO_RING_TOTAL_MS,
+  botEvoRingActive,
+  startBotEvoQueueRing,
   clearBotEvoGrow,
   newBotEvoGrowState,
   startBotEvoFallingGrow,
@@ -63,5 +66,44 @@ eq(botEvoGrowActive(null, 0), false);
   eq(s.queue.size, 0);
   clearBotEvoGrow(s);
   eq(s.seenSeq, -1);
+}
+// Ring window is 1080 ms, independent of the 1000 ms grow (#367).
+eq(BOTEVO_RING_TOTAL_MS, 1080);
+{
+  const s = newBotEvoGrowState();
+  startBotEvoQueueGrow(s, 0, 1, 0);
+  startBotEvoQueueRing(s, 0, 0);
+  eq(botEvoGrowActive(s.queue.get(0), 1002), false, "grow over at 1002");
+  eq(botEvoRingActive(s.ringQueue.get(0), 1002), true, "ring survives 1002");
+  eq(botEvoRingActive(s.ringQueue.get(0), 1079), true);
+  eq(botEvoRingActive(s.ringQueue.get(0), 1080), false);
+}
+
+// Slot 0 -> falling promotion keeps the ring until the remaining window ends.
+{
+  const s = newBotEvoGrowState();
+  syncBotEvoGrow(s, 4, 0);
+  startBotEvoQueueRing(s, 0, 0);
+  startBotEvoQueueRing(s, 2, 0);
+  syncBotEvoGrow(s, 5, 460);
+  eq(s.ringFalling?.seq, 5, "ring promoted to falling");
+  eq(botEvoRingActive(s.ringFalling, 1050), true);
+  eq(botEvoRingActive(s.ringFalling, 1080), false, "expires with window");
+  eq([...s.ringQueue.keys()].join(), "1", "queue ring shifted");
+  // Rapid drop / next spawn clears it immediately.
+  syncBotEvoGrow(s, 6, 600);
+  eq(s.ringFalling, null, "no ring leak onto next falling bot");
+}
+
+// Expired queue ring is not promoted; new game clears rings.
+{
+  const s = newBotEvoGrowState();
+  syncBotEvoGrow(s, 1, 0);
+  startBotEvoQueueRing(s, 0, 0);
+  syncBotEvoGrow(s, 2, 1100);
+  eq(s.ringFalling, null);
+  startBotEvoQueueRing(s, 1, 1100);
+  syncBotEvoGrow(s, 0, 1110);
+  eq(s.ringQueue.size, 0);
 }
 console.log("botEvoGrow ok");

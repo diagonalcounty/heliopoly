@@ -1,6 +1,8 @@
 import {
   BOTEVO_GROW_TOTAL_MS,
   botEvoGrowActive,
+  botEvoRingActive,
+  startBotEvoQueueRing,
   botEvoGrowResumeDelay,
   clearBotEvoGrow,
   newBotEvoGrowState,
@@ -3020,6 +3022,7 @@ const botEvoGrow = newBotEvoGrowState();
 
 function clearBotEvoFallingUpgrade(): void {
   botEvoGrow.falling = null;
+  botEvoGrow.ringFalling = null;
   botEvoUpgradeFalling = false;
   botEvoUpgradeFallingSeq = -1;
   botEvoGridEl
@@ -3086,7 +3089,10 @@ function playBotEvoUpgradeFx(
   const track = !botEvoReducedMotion();
   slots.forEach((i) => {
     growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0);
-    if (track) startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
+    if (track) {
+      startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
+      startBotEvoQueueRing(botEvoGrow, i, t0);
+    }
   });
   const fallingEl = fallingUpgraded
     ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
@@ -3112,6 +3118,7 @@ function playBotEvoUpgradeFx(
     botEvoQueueEl
       .querySelectorAll(".is-upgraded")
       .forEach((el) => el.classList.remove("is-upgraded"));
+    botEvoGrow.ringQueue.clear();
     clearBotEvoFallingUpgrade();
     document.querySelectorAll(".botevo-spark").forEach((el) => el.remove());
   }, (track ? BOTEVO_GROW_TOTAL_MS : BOTEVO_UPGRADE_MS) + 80);
@@ -3473,6 +3480,15 @@ function renderBotEvo(): void {
         botEvoState.spawnSeq === botEvoUpgradeFallingSeq
       ) {
         btn.classList.add("is-upgraded");
+      } else if (
+        falling &&
+        botEvoState.phase === "falling" &&
+        botEvoGrow.ringFalling &&
+        botEvoGrow.ringFalling.seq === botEvoState.spawnSeq &&
+        botEvoRingActive(botEvoGrow.ringFalling, renderNow)
+      ) {
+        // Promoted from queue slot 0 mid-ring: keep ring, don't re-pop.
+        btn.classList.add("is-upgraded", "is-upgraded-restored");
       }
       const fg = botEvoGrow.falling;
       if (
@@ -3587,8 +3603,14 @@ function renderBotEvo(): void {
       });
     }
     const qg = botEvoGrow.queue.get(index);
+    if (
+      !hideRecycled &&
+      botEvoRingActive(botEvoGrow.ringQueue.get(index), renderNow)
+    ) {
+      slot.classList.add("is-upgraded", "is-resumed", "is-upgraded-restored");
+    }
     if (!hideRecycled && qg && botEvoGrowActive(qg, renderNow)) {
-      slot.classList.add("is-upgraded", "is-resumed");
+      slot.classList.add("is-upgraded", "is-resumed", "is-upgraded-restored");
       growBotEvoArms(slot, qg.mask, botEvoGrowResumeDelay(qg.start, renderNow));
     }
     botEvoQueueEl.appendChild(slot);

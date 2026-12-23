@@ -7961,7 +7961,8 @@ html:not(.packaged-app) .support-strip-ios {
     animation-duration: 280ms;
   }
   /* Ring re-applied after a mid-grow re-render: don't replay the pop. */
-  .botevo-queue-egg.is-upgraded.is-resumed {
+  .botevo-queue-egg.is-upgraded.is-resumed,
+  .botevo-cell.is-falling.is-upgraded-restored {
     animation: none;
   }
 }
