@@ -8035,3 +8035,8 @@ html:not(.packaged-app) .support-strip-ios {
 .board-recenter.hidden {
   display: none;
 }
+/* Setup screen renders the board as a small thumbnail: no in-board controls (#371) */
+#app:has(.fleet-card.mode-setup) .board-mode-field,
+#app:has(.fleet-card.mode-setup) .board-recenter {
+  display: none;
+}

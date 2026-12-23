@@ -22,3 +22,19 @@ test("enhanced toggle + wheel zoom + recenter", async ({ page }) => {
   await page.locator("#board-mode-toggle").uncheck();
   await expect(stage).not.toHaveAttribute("data-journey-board", "enhanced");
 });
+
+test("toggle chip hidden on setup thumbnail, visible in corner once launched", async ({ page }) => {
+  await bootSetup(page);
+  await expect(page.locator("#fleet-card")).toHaveClass(/mode-setup/);
+  await expect(page.locator(".board-mode-field")).toBeHidden();
+  await expect(page.locator("#board-recenter")).toBeHidden();
+  await page.locator("#btn-new").click();
+  await expect(page.locator("#fleet-card")).toHaveClass(/mode-standings/);
+  const chip = page.locator(".board-mode-field");
+  await expect(chip).toBeVisible();
+  const c = (await chip.boundingBox())!;
+  const st = (await page.locator("#board-stage").boundingBox())!;
+  expect(c.x).toBeGreaterThanOrEqual(st.x);
+  expect(c.x + c.width).toBeLessThanOrEqual(st.x + st.width);
+  expect(c.y + c.height).toBeLessThanOrEqual(st.y + st.height);
+});
