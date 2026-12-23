@@ -1,7 +1,10 @@
 import {
-  BOTEVO_GROW_TOTAL_MS,
+  BOTEVO_IMPACT_MS,
+  BOTEVO_RING_TOTAL_MS,
   botEvoGrowActive,
   botEvoRingActive,
+  botEvoRingResumeDelay,
+  startBotEvoFallingRing,
   startBotEvoQueueRing,
   botEvoGrowResumeDelay,
   clearBotEvoGrow,
@@ -2795,8 +2798,10 @@ let botEvoRecyclePending: RecycledBot[] = [];
 let botEvoRecycleFlying = false;
 let botEvoBarView = { level: 1, segments: 0, boxes: 0, quota: 3 };
 const BOTEVO_COMBINE_MS = 280;
-const BOTEVO_FLY_MS = 720;
-const BOTEVO_MORPH_MS = BOTEVO_COMBINE_MS + BOTEVO_FLY_MS;
+/** #369 beat 3: hold the cleared cluster until the queue arm is mostly out. */
+const BOTEVO_FLY_START_MS = BOTEVO_COMBINE_MS + 320;
+const BOTEVO_FLY_MS = 400;
+const BOTEVO_MORPH_MS = BOTEVO_FLY_START_MS + BOTEVO_FLY_MS;
 /** CSS twin of .botevo-fly (~280ms ease-out); muted recycle must not outshine the save bar. */
 const BOTEVO_RECYCLE_MS = 280;
 const BOTEVO_RECYCLE_STAGGER_MS = 40;
@@ -3007,57 +3012,81 @@ function flyMorphToBar(keys: string[]): void {
       el.style.transition = `transform ${BOTEVO_FLY_MS}ms ease-in, opacity ${BOTEVO_FLY_MS}ms linear`;
       el.style.transform = `translate(${toBarX}px, ${toBarY}px) scale(0.16)`;
       el.style.opacity = "0";
-    }, BOTEVO_COMBINE_MS);
+    }, BOTEVO_FLY_START_MS);
   }
 }
 
 const BOTEVO_UPGRADE_MS = 520;
 let botEvoUpgradeTimer: number | null = null;
-/** True while the falling cell should wear the upgrade highlight (#363). */
-let botEvoUpgradeFalling = false;
-/** spawnSeq of the falling bot that was upgraded; ring only shows on it. */
-let botEvoUpgradeFallingSeq = -1;
 
 const botEvoGrow = newBotEvoGrowState();
 
 function clearBotEvoFallingUpgrade(): void {
   botEvoGrow.falling = null;
   botEvoGrow.ringFalling = null;
-  botEvoUpgradeFalling = false;
-  botEvoUpgradeFallingSeq = -1;
   botEvoGridEl
     .querySelectorAll(".botevo-cell.is-upgraded")
     .forEach((el) => el.classList.remove("is-upgraded"));
 }
 
+const BOTEVO_ARM_NAMES: [number, string][] = [
+  [DIR_N, "N"],
+  [DIR_E, "E"],
+  [DIR_S, "S"],
+  [DIR_W, "W"],
+];
+
+/** First set socket direction name of a mask ("" when empty). */
+function botEvoMaskDir(mask: number): string {
+  for (const [bit, name] of BOTEVO_ARM_NAMES) if (mask & bit) return name;
+  return "";
+}
+
 /**
  * Mark only the newly added connector arms inside `root` so CSS grows them
- * out of the body (#365). Applied to the live DOM at FX time (never replayed
- * by later re-renders, which draw arms at full size).
+ * out of the body (#365). `delayMs` is the animation-delay: positive before
+ * impact (arm held at scale 0), negative when resuming a rebuild mid-sprout.
+ * Also arms the recoil (opposite the arm), the face blink and, for queue
+ * slots, a socket glow overlay that stays legible above mosaic pixels.
  */
 function growBotEvoArms(
   root: Element | null,
   mask: number,
-  resumeDelayMs?: number,
+  delayMs?: number,
 ): void {
   if (!root || !mask) return;
-  const names: [number, string][] = [
-    [DIR_N, "N"],
-    [DIR_E, "E"],
-    [DIR_S, "S"],
-    [DIR_W, "W"],
-  ];
-  for (const [bit, name] of names) {
+  const delay = delayMs !== undefined ? `${delayMs}ms` : "";
+  for (const [bit, name] of BOTEVO_ARM_NAMES) {
     if ((mask & bit) === 0) continue;
     const arm = root.querySelector<SVGElement>(
       `.botevo-arm[data-dir="${name}"]`,
     );
     if (!arm) continue;
     arm.classList.add("is-growing");
-    // Mid-grow rebuild (#367): continue from the exact position.
-    if (resumeDelayMs !== undefined) {
-      arm.style.animationDelay = `${resumeDelayMs}ms`;
-    }
+    if (delay) arm.style.animationDelay = delay;
+  }
+  if (botEvoReducedMotion()) return;
+  const dir = botEvoMaskDir(mask);
+  const bot = root.querySelector<HTMLElement>(".botevo-bot");
+  if (bot && !bot.dataset.recoil) {
+    bot.dataset.recoil = dir;
+    if (delay) bot.style.setProperty("--botevo-recoil-delay", delay);
+  }
+  const face = root.querySelector<HTMLElement>(".botevo-face");
+  if (face) {
+    face.classList.add("is-excite");
+    face.style.setProperty("--botevo-excite-ms", "260ms");
+    if (delay) face.style.animationDelay = delay;
+  }
+  if (
+    root.classList.contains("botevo-queue-egg") &&
+    !root.querySelector(".botevo-socket-glow")
+  ) {
+    const glow = document.createElement("span");
+    glow.className = "botevo-socket-glow";
+    glow.dataset.dir = dir;
+    if (delay) glow.style.animationDelay = delay;
+    root.appendChild(glow);
   }
 }
 
@@ -3065,10 +3094,139 @@ function botEvoReducedMotion(): boolean {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** Viewport point where the arm for `mask` leaves the bot inside `el`. */
+function botEvoSocketPoint(
+  el: Element,
+  mask: number,
+): { x: number; y: number } {
+  const r = el.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const reach = Math.min(r.width, r.height) * 0.33;
+  switch (botEvoMaskDir(mask)) {
+    case "N":
+      return { x: cx, y: cy - reach };
+    case "S":
+      return { x: cx, y: cy + reach };
+    case "E":
+      return { x: cx + reach, y: cy };
+    case "W":
+      return { x: cx - reach, y: cy };
+    default:
+      return { x: cx, y: cy };
+  }
+}
+
+function botEvoImpactBurst(x: number, y: number): void {
+  const puff = document.createElement("span");
+  puff.className = "botevo-burst";
+  puff.style.left = `${x}px`;
+  puff.style.top = `${y}px`;
+  document.body.appendChild(puff);
+  window.setTimeout(() => puff.remove(), 420);
+}
+
 /**
- * Queue upgrade FX (#363): spark from cleared bots into upgraded queue slots,
- * then a pulse up to the battery bar. Purely visual, ~520 ms, never blocks
- * input or gravity. Reduced motion: static highlight only.
+ * Beat 2 (t = impact): light the targets that are still calm. Re-reads the
+ * live DOM and the grow state (not stale indices) so rebuilds and queue
+ * promotion during the 240 ms arc still land on the right bot.
+ */
+function applyBotEvoImpact(): void {
+  if (!botEvoState) return;
+  const now = performance.now();
+  let hit = false;
+  const slotEls = Array.from(
+    botEvoQueueEl.querySelectorAll<HTMLElement>(".botevo-queue-egg"),
+  );
+  for (const [i, e] of botEvoGrow.ringQueue) {
+    const el = slotEls[i];
+    if (!el || !botEvoRingActive(e, now) || el.classList.contains("is-upgraded")) {
+      continue;
+    }
+    el.classList.add("is-upgraded");
+    const p = botEvoSocketPoint(el, botEvoGrow.queue.get(i)?.mask ?? 0);
+    botEvoImpactBurst(p.x, p.y);
+    hit = true;
+  }
+  const rf = botEvoGrow.ringFalling;
+  if (rf && rf.seq === botEvoState.spawnSeq && botEvoRingActive(rf, now)) {
+    const fel = botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling");
+    if (fel && !fel.classList.contains("is-upgraded")) {
+      fel.classList.add("is-upgraded");
+      const fg = botEvoGrow.falling;
+      const p = botEvoSocketPoint(fel, fg && fg.seq === rf.seq ? fg.mask : 0);
+      botEvoImpactBurst(p.x, p.y);
+      hit = true;
+    }
+  }
+  if (hit) cue("botUpgrade");
+}
+
+/** Quadratic Bezier point. */
+function botEvoBezier(
+  a: { x: number; y: number },
+  c: { x: number; y: number },
+  b: { x: number; y: number },
+  t: number,
+): { x: number; y: number } {
+  const u = 1 - t;
+  return {
+    x: u * u * a.x + 2 * u * t * c.x + t * t * b.x,
+    y: u * u * a.y + 2 * u * t * c.y + t * t * b.y,
+  };
+}
+
+/** Beat 1: curved, trailed spark from `src` to `dst`, then rebound to the bar. */
+function launchBotEvoSpark(
+  src: { x: number; y: number },
+  dst: { x: number; y: number },
+  bar: DOMRect,
+): void {
+  const mkDot = (cls: string, opacity: number): HTMLElement => {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.style.left = `${src.x}px`;
+    el.style.top = `${src.y}px`;
+    el.style.opacity = String(opacity);
+    document.body.appendChild(el);
+    return el;
+  };
+  const trail = [0.55, 0.32, 0.16].map((o) => mkDot("botevo-spark is-trail", o));
+  const spark = mkDot("botevo-spark", 1);
+  const dx = dst.x - src.x;
+  const dy = dst.y - src.y;
+  const ctrl = {
+    x: (src.x + dst.x) / 2 - dy * 0.3,
+    y: (src.y + dst.y) / 2 + dx * 0.3,
+  };
+  const t0 = performance.now();
+  const place = (el: HTMLElement, t: number): void => {
+    const p = botEvoBezier(src, ctrl, dst, Math.max(0, t));
+    el.style.transform = `translate(${p.x - src.x}px, ${p.y - src.y}px)`;
+  };
+  const ease = (t: number): number => 1 - (1 - t) * (1 - t) * 0.6 - 0.4 * (1 - t);
+  const step = (): void => {
+    const t = Math.min(1, (performance.now() - t0) / BOTEVO_IMPACT_MS);
+    place(spark, ease(t));
+    trail.forEach((el, k) => place(el, ease(t) - (k + 1) * 0.09));
+    if (t < 1) {
+      requestAnimationFrame(step);
+      return;
+    }
+    trail.forEach((el) => el.remove());
+    const half = BOTEVO_UPGRADE_MS / 2;
+    spark.style.transition = `transform ${half}ms ease-in, opacity ${half}ms linear`;
+    spark.style.transform = `translate(${bar.left + bar.width / 2 - src.x}px, ${bar.top + bar.height / 2 - src.y}px) scale(0.5)`;
+    spark.style.opacity = "0";
+  };
+  requestAnimationFrame(step);
+}
+
+/**
+ * Queue upgrade FX (#363, #369): spark arcs from the cleared bots to the exact
+ * socket (beat 1, target calm), then at impact a burst, staging pop, hot-metal
+ * arm sprout, recoil, blink and audio (beat 2). Purely visual, never blocks
+ * input or gravity. Reduced motion: static highlight, full arm, no motion.
  */
 function playBotEvoUpgradeFx(
   keys: string[],
@@ -3084,34 +3242,30 @@ function playBotEvoUpgradeFx(
   const targets = slots
     .map((i) => slotEls[i])
     .filter((el): el is HTMLElement => !!el);
-  for (const el of targets) el.classList.add("is-upgraded");
   const t0 = performance.now();
   const track = !botEvoReducedMotion();
-  slots.forEach((i) => {
-    growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0);
-    if (track) {
-      startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
-      startBotEvoQueueRing(botEvoGrow, i, t0);
-    }
-  });
   const fallingEl = fallingUpgraded
     ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
     : null;
-  if (fallingEl) {
-    botEvoUpgradeFalling = true;
-    botEvoUpgradeFallingSeq = botEvoState?.spawnSeq ?? -1;
-    fallingEl.classList.add("is-upgraded");
-    growBotEvoArms(fallingEl, fallingArms);
-    if (track) {
-      startBotEvoFallingGrow(
-        botEvoGrow,
-        botEvoUpgradeFallingSeq,
-        fallingArms,
-        t0,
-      );
+  if (!track) {
+    for (const el of targets) el.classList.add("is-upgraded");
+    fallingEl?.classList.add("is-upgraded");
+    cue("botUpgrade");
+  } else {
+    slots.forEach((i) => {
+      // Arm held at scale 0 (positive delay) until impact; nothing else shows.
+      growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0, BOTEVO_IMPACT_MS);
+      startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
+      startBotEvoQueueRing(botEvoGrow, i, t0);
+    });
+    if (fallingEl) {
+      const seq = botEvoState?.spawnSeq ?? -1;
+      growBotEvoArms(fallingEl, fallingArms, BOTEVO_IMPACT_MS);
+      startBotEvoFallingGrow(botEvoGrow, seq, fallingArms, t0);
+      startBotEvoFallingRing(botEvoGrow, seq, t0);
     }
+    window.setTimeout(applyBotEvoImpact, BOTEVO_IMPACT_MS);
   }
-  cue("botUpgrade");
   if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
   botEvoUpgradeTimer = window.setTimeout(() => {
     botEvoUpgradeTimer = null;
@@ -3120,8 +3274,8 @@ function playBotEvoUpgradeFx(
       .forEach((el) => el.classList.remove("is-upgraded"));
     botEvoGrow.ringQueue.clear();
     clearBotEvoFallingUpgrade();
-    document.querySelectorAll(".botevo-spark").forEach((el) => el.remove());
-  }, (track ? BOTEVO_GROW_TOTAL_MS : BOTEVO_UPGRADE_MS) + 80);
+    document.querySelectorAll(".botevo-spark, .botevo-burst").forEach((el) => el.remove());
+  }, (track ? BOTEVO_RING_TOTAL_MS : BOTEVO_UPGRADE_MS) + 80);
   if (!track) return;
   const cells: DOMRect[] = [];
   for (const k of keys) {
@@ -3129,34 +3283,18 @@ function playBotEvoUpgradeFx(
     const cell = botEvoGridEl.querySelector(`[data-r="${rs}"][data-c="${cs}"]`);
     if (cell) cells.push(cell.getBoundingClientRect());
   }
-  const src = cells.length
-    ? {
-        x: cells.reduce((n, r) => n + r.left + r.width / 2, 0) / cells.length,
-        y: cells.reduce((n, r) => n + r.top + r.height / 2, 0) / cells.length,
-      }
-    : null;
-  if (!src) return;
+  if (!cells.length) return;
+  const src = {
+    x: cells.reduce((n, r) => n + r.left + r.width / 2, 0) / cells.length,
+    y: cells.reduce((n, r) => n + r.top + r.height / 2, 0) / cells.length,
+  };
   const bar = botEvoBarEl.getBoundingClientRect();
-  const half = BOTEVO_UPGRADE_MS / 2;
-  const sparkTargets = fallingEl ? [...targets, fallingEl] : targets;
-  for (const t of sparkTargets) {
-    const r = t.getBoundingClientRect();
-    const tx = r.left + r.width / 2;
-    const ty = r.top + r.height / 2;
-    const spark = document.createElement("span");
-    spark.className = "botevo-spark";
-    spark.style.left = `${src.x}px`;
-    spark.style.top = `${src.y}px`;
-    document.body.appendChild(spark);
-    requestAnimationFrame(() => {
-      spark.style.transition = `transform ${half}ms ease-out`;
-      spark.style.transform = `translate(${tx - src.x}px, ${ty - src.y}px)`;
-    });
-    window.setTimeout(() => {
-      spark.style.transition = `transform ${half}ms ease-in, opacity ${half}ms linear`;
-      spark.style.transform = `translate(${bar.left + bar.width / 2 - src.x}px, ${bar.top + bar.height / 2 - src.y}px) scale(0.5)`;
-      spark.style.opacity = "0";
-    }, half);
+  slots.forEach((i) => {
+    const el = slotEls[i];
+    if (el) launchBotEvoSpark(src, botEvoSocketPoint(el, slotArms[i] ?? 0), bar);
+  });
+  if (fallingEl) {
+    launchBotEvoSpark(src, botEvoSocketPoint(fallingEl, fallingArms), bar);
   }
 }
 
@@ -3475,19 +3613,12 @@ function renderBotEvo(): void {
       if (falling) btn.classList.add("is-falling");
       if (
         falling &&
-        botEvoUpgradeFalling &&
-        botEvoState.phase === "falling" &&
-        botEvoState.spawnSeq === botEvoUpgradeFallingSeq
-      ) {
-        btn.classList.add("is-upgraded");
-      } else if (
-        falling &&
         botEvoState.phase === "falling" &&
         botEvoGrow.ringFalling &&
         botEvoGrow.ringFalling.seq === botEvoState.spawnSeq &&
         botEvoRingActive(botEvoGrow.ringFalling, renderNow)
       ) {
-        // Promoted from queue slot 0 mid-ring: keep ring, don't re-pop.
+        // Ring only after spark impact; kept through promotion, no re-pop.
         btn.classList.add("is-upgraded", "is-upgraded-restored");
       }
       const fg = botEvoGrow.falling;
@@ -3603,14 +3734,16 @@ function renderBotEvo(): void {
       });
     }
     const qg = botEvoGrow.queue.get(index);
-    if (
-      !hideRecycled &&
-      botEvoRingActive(botEvoGrow.ringQueue.get(index), renderNow)
-    ) {
-      slot.classList.add("is-upgraded", "is-resumed", "is-upgraded-restored");
+    const qr = botEvoGrow.ringQueue.get(index);
+    if (!hideRecycled && botEvoRingActive(qr, renderNow)) {
+      // After impact: resume the staging pop in place (never re-pop).
+      slot.classList.add("is-upgraded");
+      if (qr) {
+        slot.style.animationDelay = `${botEvoRingResumeDelay(qr.start, renderNow)}ms`;
+      }
     }
     if (!hideRecycled && qg && botEvoGrowActive(qg, renderNow)) {
-      slot.classList.add("is-upgraded", "is-resumed", "is-upgraded-restored");
+      // Before impact this is a positive delay: arm held at 0, no ring/pop.
       growBotEvoArms(slot, qg.mask, botEvoGrowResumeDelay(qg.start, renderNow));
     }
     botEvoQueueEl.appendChild(slot);
