@@ -5,6 +5,8 @@
 import { sampleLaneCurve, sampleLanePolyline } from "../core/laneCurve";
 import {
   angleDelta,
+  breakIndexFor,
+  phaseDone,
   classicStepMs,
   classicTotalMs,
   enhancedStepPlan,
@@ -95,5 +97,68 @@ ok(routeStopStates(4, 0, 2).join() === "unlit,unlit,break,unlit", "initial");
 ok(routeStopStates(4, 2, 2).join() === "lit,lit,break,unlit", "partial");
 ok(routeStopStates(4, 3, 2).join() === "lit,lit,break-lit,unlit", "break lit");
 ok(routeStopStates(0, 0, -1).length === 0, "empty");
+
+// Break marker only when a Break was chosen.
+ok(breakIndexFor(0, 5) === -1, "break 0 -> no break index");
+ok(breakIndexFor(2, 5) === 4, "break>0 -> final landing index");
+ok(breakIndexFor(1, 0) === -1, "no steps -> none");
+ok(!routeStopStates(5, 5, breakIndexFor(0, 5)).some((x) => x.startsWith("break")), "Break=0: no marker");
+{
+  const st = routeStopStates(6, 3, breakIndexFor(2, 3));
+  ok(st.join() === "lit,lit,break-lit,unlit,unlit,unlit", "Break>0: marker on chosen stop, rest unlit");
+}
+
+// Cumulative-deadline scheduling vs Classic, simulated rAF ticks.
+function simulate(
+  fr: { passThrough: boolean }[],
+  ai: boolean,
+  anim: (ms: number) => number,
+  frameMs: number,
+  offset: number,
+): number {
+  let clock = 0; // scheduled
+  let now = 0; // actual
+  const wait = (deadline: number) => {
+    if (phaseDone(now, deadline, frameMs)) return;
+    do {
+      now = Math.max(now + 1e-6, Math.floor((now - offset) / frameMs + 1) * frameMs + offset);
+    } while (!phaseDone(now, deadline, frameMs));
+  };
+  for (const f of fr) {
+    const plan = enhancedStepPlan(ai, f.passThrough, anim);
+    clock += plan.hopMs;
+    wait(clock);
+    clock += Math.max(1, plan.dwellMs);
+    wait(clock);
+  }
+  return now;
+}
+{
+  const route = [
+    { passThrough: true },
+    { passThrough: true },
+    { passThrough: false },
+    { passThrough: true },
+    { passThrough: false },
+    { passThrough: true },
+    { passThrough: false }, // chosen break stop
+  ];
+  for (const ai of [false, true]) {
+    for (const [name, m] of Object.entries(MULT)) {
+      if (m <= 0) continue;
+      const anim = animFor(m);
+      const classic = classicTotalMs(route, ai, anim);
+      for (const fm of [16.7, 8.33, 6.9]) {
+        for (const off of [0, 5, 11]) {
+          const t = simulate(route, ai, anim, fm, off);
+          ok(
+            t <= classic * 1.1,
+            `${ai ? "ai" : "human"} ${name} frame ${fm}: ${t} > 1.10x ${classic}`,
+          );
+        }
+      }
+    }
+  }
+}
 
 console.log("arcHops tests passed");

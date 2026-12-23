@@ -38,7 +38,7 @@ import {
   strokeDashedRing,
 } from "./core/ringBands";
 import { walkMovePath } from "./core/path";
-import { createHopFx, drawHopFxUnder, runArcHops, type Pt } from "./journey/arcHops";
+import { breakIndexFor, createHopFx, drawHopFxUnder, runArcHops, type Pt } from "./journey/arcHops";
 import { PROPELLANTS } from "./core/propellant";
 import {
   DUEL_HINT,
@@ -1822,7 +1822,7 @@ async function applyActionAnimated(
       const route = enhancedBoard.enabled()
         ? {
             stops: walkMovePath(before.board, from, total, actor.moveDirection).stops,
-            breakIndex: steps - 1,
+            breakIndex: breakIndexFor(br, steps),
             color: actor.color,
           }
         : undefined;

@@ -376,16 +376,45 @@ export interface HopDeps {
 const LIFT_PEAK_PX = 14;
 const HOP_PEAK_FRAC = 1;
 
-function frameWait(ms: number, tick: (t: number) => void): Promise<void> {
+/** Assumed display frame interval for deadline rounding (60 Hz). */
+export const FRAME_MS = 1000 / 60;
+
+/**
+ * A timed phase is done at the frame nearest its absolute deadline: finishing
+ * up to half a frame early balances finishing up to half a frame late, so
+ * rAF quantisation never accumulates (the next phase starts at the *scheduled*
+ * deadline, not the actual frame time).
+ */
+export function phaseDone(now: number, deadline: number, frameMs = FRAME_MS): boolean {
+  return now + frameMs / 2 >= deadline;
+}
+
+/** Break stop index for a route, or -1 when no Break was chosen. */
+export function breakIndexFor(breakCount: number, steps: number): number {
+  return breakCount > 0 && steps > 0 ? steps - 1 : -1;
+}
+
+/**
+ * Runs `tick(t)` over the absolute window [startAt, endAt] on rAF. Progress is
+ * measured from the scheduled start, so overshoot carries into the next phase.
+ */
+function frameWait(
+  startAt: number,
+  endAt: number,
+  tick: (t: number) => void,
+): Promise<void> {
+  const span = Math.max(1, endAt - startAt);
   return new Promise((resolve) => {
-    const t0 = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / ms);
-      tick(t);
-      if (t < 1) requestAnimationFrame(step);
-      else resolve();
+      const done = phaseDone(now, endAt);
+      tick(done ? 1 : Math.max(0, (now - startAt) / span));
+      if (done) resolve();
+      else requestAnimationFrame(step);
     };
-    requestAnimationFrame(step);
+    if (phaseDone(performance.now(), endAt)) {
+      tick(1);
+      resolve();
+    } else requestAnimationFrame(step);
   });
 }
 
@@ -413,6 +442,7 @@ export async function runArcHops(d: HopDeps): Promise<void> {
   let prev = d.startNodeId;
   let landedStops = 0;
   let heading = 0;
+  let clock = performance.now();
   try {
     for (let i = 0; i < d.frames.length; i++) {
       const fr = d.frames[i]!;
@@ -425,7 +455,9 @@ export async function runArcHops(d: HopDeps): Promise<void> {
       } else {
         const poly = d.lanePoly(prev, fr.nodeId);
         const slotOf = (p: Pt): Pt => ({ x: p.x + d.slot.x, y: p.y + d.slot.y });
-        await frameWait(plan.hopMs, (t) => {
+        const hopStart = clock;
+        clock += plan.hopMs;
+        await frameWait(hopStart, clock, (t) => {
           const e = easeInOut(t);
           const p = pointAlong(poly, e);
           heading = p.angle;
@@ -459,10 +491,13 @@ export async function runArcHops(d: HopDeps): Promise<void> {
         d.redraw();
         if (plan.totalMs > 0) {
           await new Promise<void>((r) => setTimeout(r, plan.totalMs));
+          clock = performance.now();
         }
       } else {
         const startRot = heading + Math.PI / 2;
-        await frameWait(Math.max(1, plan.dwellMs), (t) => {
+        const dwellStart = clock;
+        clock += Math.max(1, plan.dwellMs);
+        await frameWait(dwellStart, clock, (t) => {
           const sq = landingSquash(t, final);
           // Final stop eases the nose back upright; pass-throughs keep heading.
           const rot = final
