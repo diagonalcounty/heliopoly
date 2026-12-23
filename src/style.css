@@ -8011,13 +8011,18 @@ html:not(.packaged-app) .support-strip-ios {
   /* Falling bot has no staging pop; its arm still sprouts at impact. */
 
   /* Body recoil opposite the arm (N arm -> down, E -> left ...). */
-  .botevo-bot[data-recoil] {
+  .botevo-bot[data-recoil],
+  .botevo-cell.is-falling .botevo-bot[data-recoil] {
     animation: botevo-recoil-s 400ms ease-out var(--botevo-recoil-delay, 240ms) both;
   }
-  .botevo-bot[data-recoil="N"] { animation-name: botevo-recoil-n; }
-  .botevo-bot[data-recoil="E"] { animation-name: botevo-recoil-e; }
-  .botevo-bot[data-recoil="S"] { animation-name: botevo-recoil-s; }
-  .botevo-bot[data-recoil="W"] { animation-name: botevo-recoil-w; }
+  .botevo-bot[data-recoil="N"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="N"] { animation-name: botevo-recoil-n; }
+  .botevo-bot[data-recoil="E"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="E"] { animation-name: botevo-recoil-e; }
+  .botevo-bot[data-recoil="S"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="S"] { animation-name: botevo-recoil-s; }
+  .botevo-bot[data-recoil="W"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="W"] { animation-name: botevo-recoil-w; }
 
   .botevo-socket-glow {
     animation: botevo-socket-glow 460ms ease-out 240ms both;
@@ -8030,6 +8035,11 @@ html:not(.packaged-app) .support-strip-ios {
   .botevo-socket-glow { display: none; }
   .botevo-queue-egg.is-upgraded,
   .botevo-bot[data-recoil],
+  .botevo-cell.is-falling .botevo-bot[data-recoil],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="N"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="E"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="S"],
+  .botevo-cell.is-falling .botevo-bot[data-recoil="W"],
   .botevo-arm.is-growing {
     animation-name: none;
   }
