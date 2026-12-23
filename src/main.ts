@@ -11,7 +11,7 @@ import {
   startBotEvoQueueGrow,
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
-import { createEnhancedBoard } from "./journey/enhancedBoard";
+import { createEnhancedBoard, prefersReducedMotion } from "./journey/enhancedBoard";
 import { type Beat, planBeat } from "./journey/cameraBeats";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
@@ -38,6 +38,7 @@ import {
   strokeDashedRing,
 } from "./core/ringBands";
 import { walkMovePath } from "./core/path";
+import { createHopFx, drawHopFxUnder, runArcHops, type Pt } from "./journey/arcHops";
 import { PROPELLANTS } from "./core/propellant";
 import {
   DUEL_HINT,
@@ -294,6 +295,16 @@ let lastRoutePreview: {
 } | null = null;
 /** Hovered stop along path (not body inspect). */
 let routeHoverStop: number | null = null;
+
+/** Enhanced Board arc-hop effects (#373). Empty/unused in Classic. */
+const hopFx = createHopFx();
+/** Lane geometry from the last board draw, so hops follow the drawn curves. */
+let lastLanes: {
+  edgeIndexByKey: Map<string, number>;
+  sun: Pt;
+  project: (x: number, y: number) => Pt;
+  board: Board;
+} | null = null;
 
 const DWELL_STOP_MS = 420;
 const DWELL_PASS_MS = 140;
@@ -1070,8 +1081,13 @@ async function animatePath(
   playerId: string,
   frames: { nodeId: string; passThrough: boolean }[],
   ai: boolean,
+  route?: { stops: string[]; breakIndex: number; color: string },
 ): Promise<void> {
   if (frames.length === 0) return;
+  if (enhancedBoard.enabled() && lastLanes) {
+    await animatePathEnhanced(playerId, frames, ai, route);
+    return;
+  }
   const stopMs = ai ? DWELL_AI_STOP_MS : DWELL_STOP_MS;
   const passMs = ai ? DWELL_AI_PASS_MS : DWELL_PASS_MS;
   for (const frame of frames) {
@@ -1087,6 +1103,68 @@ async function animatePath(
   }
   if (landing?.follow) runCameraBeat("overview", !ai);
   delete visualNode[playerId];
+}
+
+/** Enhanced (#373): arc hops along drawn lanes, ripples, route-stop lights. */
+async function animatePathEnhanced(
+  playerId: string,
+  frames: { nodeId: string; passThrough: boolean }[],
+  ai: boolean,
+  route?: { stops: string[]; breakIndex: number; color: string },
+): Promise<void> {
+  const lanes = lastLanes!;
+  const startId = shipNodeId(playerId, currentPlayerPos(playerId));
+  const pos = (id: string): Pt => {
+    const n = lanes.board.nodes[id]!;
+    return lanes.project(n.x, n.y);
+  };
+  const lanePoly = (a: string, b: string): Pt[] => {
+    const A = pos(a);
+    const B = pos(b);
+    const fwd = lanes.edgeIndexByKey.get(`${a}->${b}`);
+    if (fwd !== undefined) return sampleLaneCurve(A, B, lanes.sun, fwd);
+    const back = lanes.edgeIndexByKey.get(`${b}->${a}`);
+    if (back !== undefined) return sampleLaneCurve(B, A, lanes.sun, back).reverse();
+    return [A, B];
+  };
+  await runArcHops({
+    playerId,
+    startNodeId: startId,
+    frames,
+    ai,
+    animMs,
+    reducedMotion: prefersReducedMotion(),
+    fx: hopFx,
+    lanePoly,
+    slot: { x: 18, y: 0 },
+    route: route
+      ? {
+          stops: route.stops.map(pos),
+          breakIndex: route.breakIndex,
+          litCount: 0,
+          color: route.color,
+        }
+      : null,
+    setVisual: (id) => {
+      visualNode[playerId] = id;
+    },
+    onStep: (id) => {
+      cue("hop", "hop");
+      runCameraBeat("hop", !ai, id);
+    },
+    redraw: drawBoard,
+  });
+  const landing = runCameraBeat("landing", !ai, frames[frames.length - 1]!.nodeId);
+  if (landing && landing.holdMs > 0) {
+    await new Promise<void>((r) => setTimeout(r, landing.holdMs));
+  }
+  if (landing?.follow) runCameraBeat("overview", !ai);
+  delete visualNode[playerId];
+  drawBoard();
+}
+
+function currentPlayerPos(playerId: string): string {
+  return state?.players.find((p) => p.id === playerId)?.position ?? "";
 }
 
 // —— Enhanced Board camera choreography (#372). No-ops when Enhanced is off. ——
@@ -1740,7 +1818,15 @@ async function applyActionAnimated(
         steps,
         actor.moveDirection,
       );
-      await animatePath(actor.id, path.frames, actor.agent === "ai");
+      // Enhanced (#373): full route (all stops up to the roll) + chosen break stop.
+      const route = enhancedBoard.enabled()
+        ? {
+            stops: walkMovePath(before.board, from, total, actor.moveDirection).stops,
+            breakIndex: steps - 1,
+            color: actor.color,
+          }
+        : undefined;
+      await animatePath(actor.id, path.frames, actor.agent === "ai", route);
     }
   }
 
@@ -5625,6 +5711,8 @@ function drawBoardScene(w: number, h: number): void {
     }
   }
 
+  lastLanes = { edgeIndexByKey, sun, project, board };
+
   // Travel range preview (#15) — rocket-color curved lane + clickable landings
   if (state && humanRoutePreviewReady()) {
     const p = currentPlayer(state);
@@ -5833,10 +5921,13 @@ function drawBoardScene(w: number, h: number): void {
     }
   }
 
+  if (enhancedBoard.enabled()) drawHopFxUnder(ctx, hopFx, 10);
+
   if (state) {
     const groups = new Map<string, typeof state.players>();
     for (const pl of state.players) {
       if (pl.eliminated) continue;
+      if (hopFx.pose[pl.id]) continue; // drawn below with its hop pose
       const pos = shipNodeId(pl.id, pl.position);
       const list = groups.get(pos) ?? [];
       list.push(pl);
@@ -5852,6 +5943,17 @@ function drawBoardScene(w: number, h: number): void {
         const moving = visualNode[pl.id] !== undefined;
         drawRocketToken(ctx, x, y, pl.color, moving);
       });
+    }
+    // Enhanced arc hop (#373): posed ships (lift, nose along travel, squash).
+    for (const pl of state.players) {
+      const pose = hopFx.pose[pl.id];
+      if (!pose || pl.eliminated) continue;
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.rot);
+      ctx.scale(pose.across, pose.along);
+      drawRocketToken(ctx, 0, 0, pl.color, true);
+      ctx.restore();
     }
   }
 }
