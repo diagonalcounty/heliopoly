@@ -342,3 +342,30 @@ test("ambient/milestones (#376): none in Classic; Enhanced toggle-off clears; no
   await expect(page.locator(".milestone-fx")).toHaveCount(0);
   expect(await overflow()).toBe(false);
 });
+
+test("win celebration (#376): CSS puts it above #end-root, click-through", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  const r = await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.className = "milestone-fx milestone-fx-win";
+    document.body.appendChild(el);
+    const cs = getComputedStyle(el);
+    const end = getComputedStyle(document.getElementById("end-root")!);
+    const out = {
+      parentIsBody: el.parentElement === document.body,
+      position: cs.position,
+      pointer: cs.pointerEvents,
+      z: Number(cs.zIndex),
+      endZ: Number(end.zIndex),
+    };
+    el.remove();
+    return out;
+  });
+  expect(r.parentIsBody).toBe(true);
+  expect(r.position).toBe("fixed");
+  expect(r.pointer).toBe("none");
+  expect(r.z).toBeGreaterThan(r.endZ);
+  expect(r.z).toBeGreaterThan(1100);
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+});

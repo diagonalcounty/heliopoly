@@ -8402,6 +8402,10 @@ html:not(.packaged-app) .support-strip-ios {
   pointer-events: none;
   overflow: hidden;
 }
+.milestone-fx-win {
+  position: fixed;
+  z-index: 1101; /* above #end-root (1100); clicks pass through */
+}
 .milestone-fx *,
 .milestone-fx {
   pointer-events: none;

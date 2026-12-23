@@ -1990,6 +1990,7 @@ function showEndScreen(s: GameState): void {
 function hideEndScreen(): void {
   endRoot.classList.add("hidden");
   endRoot.setAttribute("aria-hidden", "true");
+  milestoneFx.clearCelebration(); // #376
 }
 
 /** Show arrival fx now, or queue them if a blocking card is about to open. */
@@ -6589,6 +6590,7 @@ diceReposition = () => {
   if (travelDice.active()) travelDice.reposition();
   if (deltaFx.active()) deltaFx.reposition();
   if (turnOverlays.bannerActive()) turnOverlays.reposition();
+  if (milestoneFx.active()) milestoneFx.reposition();
 };
 const boardModeToggle = document.getElementById(
   "board-mode-toggle",

@@ -11,6 +11,7 @@ import {
   flourishPlan,
   gameWon,
 } from "./milestones";
+import { createMilestoneFx } from "./milestoneFx";
 import type { BoardDeltas } from "./boardDeltas";
 import type { GameState } from "../core/types";
 
@@ -71,6 +72,58 @@ ok(gameWon(st({}), st({ phase: "game_over", winnerId: null })) === null, "no win
   const c = deltaCues(m, "arrive", "h");
   ok(c.length === 1 && c[0] === "monopolySting", "monopoly sting replaces chip cue");
   ok(JOURNEY_CUE_HAPTIC.rotationChime === "claim" && JOURNEY_CUE_HAPTIC.whoosh === undefined, "haptic map");
+}
+
+// Win celebration mounts on <body> (above #end-root), not inside the stage (#376 QC).
+{
+  type N = {
+    className: string;
+    children: N[];
+    parent: N | null;
+    style: { setProperty(): void };
+    classList: { add(c: string): void };
+    appendChild(c: N): N;
+    setAttribute(): void;
+    remove(): void;
+    readonly childElementCount: number;
+  };
+  const mk = (): N => {
+    const n: N = {
+      className: "",
+      children: [],
+      parent: null,
+      style: { setProperty() {} },
+      classList: { add: (c) => void (n.className += ` ${c}`) },
+      appendChild(c) {
+        c.parent = n;
+        n.children.push(c);
+        return c;
+      },
+      setAttribute() {},
+      remove() {
+        if (n.parent) n.parent.children = n.parent.children.filter((x) => x !== n);
+        n.parent = null;
+      },
+      get childElementCount() {
+        return n.children.length;
+      },
+    };
+    return n;
+  };
+  const body = mk();
+  const stage = mk();
+  (globalThis as unknown as { document: unknown }).document = { createElement: mk, body };
+  const fx = createMilestoneFx({ stage: stage as unknown as HTMLElement, anchorOf: () => null });
+  fx.celebrate({ mode: "animated", ms: 2400, particles: 28 } as never, "#fff");
+  ok(body.children.length === 1 && body.children[0].className.includes("milestone-fx-win"), "celebration on body");
+  ok(stage.children.length === 0, "celebration not inside stage");
+  ok(body.children[0].children[0].children.length === 28, "28 particles");
+  fx.clearCelebration();
+  ok(body.children.length === 0, "clearCelebration removes overlay");
+  fx.celebrate({ mode: "static", staticHoldMs: 1500 } as never, "#fff");
+  ok(body.children.length === 1, "static celebration mounted");
+  fx.clear();
+  ok(body.children.length === 0 && stage.children.length === 0, "clear removes all");
 }
 
 console.log("milestones tests passed");

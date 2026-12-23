@@ -16,6 +16,8 @@ export interface MilestoneFx {
   celebrate(plan: MilestonePlan, color: string): void;
   /** Reposition the Earth flourish after a camera move. */
   reposition(): void;
+  /** Remove only the win celebration overlay (end screen hidden). */
+  clearCelebration(): void;
   /** Toggle-off / New Game / restart / reduced-motion change: remove everything. */
   clear(): void;
   active(): boolean;
@@ -23,8 +25,11 @@ export interface MilestoneFx {
 
 export function createMilestoneFx(deps: MilestoneFxDeps): MilestoneFx {
   let root: HTMLElement | null = null;
+  /** Win celebration lives on <body> so it sits above the #end-root backdrop. */
+  let winRoot: HTMLElement | null = null;
   let anchored: { el: HTMLElement; nodeId: string } | null = null;
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  const winTimers = new Set<ReturnType<typeof setTimeout>>();
 
   function ensureRoot(): HTMLElement {
     if (!root) {
@@ -34,6 +39,23 @@ export function createMilestoneFx(deps: MilestoneFxDeps): MilestoneFx {
       deps.stage.appendChild(root);
     }
     return root;
+  }
+
+  function ensureWinRoot(): HTMLElement {
+    if (!winRoot) {
+      winRoot = document.createElement("div");
+      winRoot.className = "milestone-fx milestone-fx-win";
+      winRoot.setAttribute("aria-hidden", "true");
+      document.body.appendChild(winRoot);
+    }
+    return winRoot;
+  }
+
+  function clearCelebration(): void {
+    for (const t of winTimers) clearTimeout(t);
+    winTimers.clear();
+    winRoot?.remove();
+    winRoot = null;
   }
 
   function later(ms: number, fn: () => void): void {
@@ -86,7 +108,8 @@ export function createMilestoneFx(deps: MilestoneFxDeps): MilestoneFx {
 
   function celebrate(plan: MilestonePlan, color: string): void {
     if (plan.mode === "none") return;
-    const host = ensureRoot();
+    clearCelebration();
+    const host = ensureWinRoot();
     const el = document.createElement("div");
     el.className = "milestone-celebrate";
     el.style.setProperty("--ms-color", color);
@@ -108,10 +131,15 @@ export function createMilestoneFx(deps: MilestoneFxDeps): MilestoneFx {
       el.classList.add("ms-static");
     }
     host.appendChild(el);
-    later(plan.mode === "animated" ? plan.ms : plan.staticHoldMs, () => drop(el));
+    const t = setTimeout(
+      clearCelebration,
+      plan.mode === "animated" ? plan.ms : plan.staticHoldMs,
+    );
+    winTimers.add(t);
   }
 
   function clear(): void {
+    clearCelebration();
     for (const t of timers) clearTimeout(t);
     timers.clear();
     root?.remove();
@@ -119,5 +147,5 @@ export function createMilestoneFx(deps: MilestoneFxDeps): MilestoneFx {
     anchored = null;
   }
 
-  return { flourish, celebrate, reposition: place, clear, active: () => root !== null };
+  return { flourish, celebrate, reposition: place, clearCelebration, clear, active: () => root !== null };
 }
