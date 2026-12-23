@@ -146,13 +146,28 @@
 
       <div class="layout">
         <section class="board-panel">
-          <div class="board-stage">
+          <div class="board-stage" id="board-stage">
           <canvas
             id="board"
             width="900"
             height="900"
             aria-label="Solar system board"
           ></canvas>
+          <label
+            class="board-mode-field"
+            title="Zoom and pan the Journey board. Classic stays the default."
+          >
+            <input type="checkbox" id="board-mode-toggle" />
+            <span>Enhanced Board (Beta)</span>
+          </label>
+          <button
+            type="button"
+            id="board-recenter"
+            class="board-recenter hidden"
+            aria-label="Recenter board"
+          >
+            Recenter
+          </button>
           <div
             id="welcome-card"
             class="announce-card welcome-card clip"

@@ -8093,3 +8093,57 @@ html:not(.packaged-app) .support-strip-ios {
   75% { transform: scaleX(1); filter: brightness(1.6) sepia(0.6) saturate(2) drop-shadow(0 0 3px #ffd95a); }
   100% { transform: scaleX(1); filter: brightness(1) sepia(0) saturate(1) drop-shadow(0 0 0 transparent); }
 }
+
+/* Journey Enhanced Board (Beta) (#371) */
+.board-mode-field {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 190, 255, 0.35);
+  background: rgba(8, 16, 34, 0.72);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.board-mode-field input {
+  margin: 0;
+}
+.board-stage[data-journey-board="enhanced"] #board {
+  touch-action: none;
+  cursor: grab;
+}
+.board-recenter {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 5;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 190, 255, 0.5);
+  background: rgba(8, 16, 34, 0.82);
+  color: #cfe6ff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.board-recenter.hidden {
+  display: none;
+}
+/* Setup screen renders the board as a small thumbnail: no in-board controls (#371) */
+#app:has(.fleet-card.mode-setup) .board-mode-field,
+#app:has(.fleet-card.mode-setup) .board-recenter {
+  display: none;
+}
