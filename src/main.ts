@@ -12,6 +12,19 @@ import {
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
 import { createEnhancedBoard, prefersReducedMotion } from "./journey/enhancedBoard";
+import {
+  aiPauseBaseMs,
+  bobActive,
+  bobOffset,
+  drawSpotlight,
+  handoffText,
+  planHandoff,
+  rocketLook,
+  turnKey,
+  vignetteVisible,
+  FADE_BASE_MS,
+} from "./journey/turnSpotlight";
+import { createTurnOverlays } from "./journey/turnOverlays";
 import { boardToScreen } from "./journey/camera";
 import { createTravelDice, dicePlan, type Rect } from "./journey/travelDice";
 import { type Beat, planBeat } from "./journey/cameraBeats";
@@ -1973,6 +1986,7 @@ function flushArrivalFx(): void {
 
 /** Enhanced toggle-off / New Game / restart: drop live and pending fx. */
 function clearAllFx(): void {
+  turnFxReset();
   endEventFx();
   fxDeferred.cancel();
   deltaFx.clear();
@@ -2131,7 +2145,14 @@ async function runAiUntilHumanOrEnd(s: GameState): Promise<GameState> {
     cur = await applyActionAnimated(cur, action);
     state = cur;
     render();
-    if (action.type !== "roll") await sleep(AI_ACTION_PAUSE_MS);
+    if (action.type !== "roll") {
+      // Enhanced (#375): Fast compresses the AI pause; Normal equals Classic.
+      await sleep(
+        enhancedBoard.enabled()
+          ? aiPauseBaseMs(animSpeed, AI_ACTION_PAUSE_MS)
+          : AI_ACTION_PAUSE_MS,
+      );
+    }
   }
   return cur;
 }
@@ -5373,6 +5394,7 @@ function render(): void {
   dossier.refresh();
   paintAuctionPrompt();
   syncCameraBeats();
+  syncTurnSpotlight();
 }
 
 function renderSide(): void {
@@ -6166,6 +6188,12 @@ function drawBoardScene(w: number, h: number): void {
       list.push(pl);
       groups.set(pos, list);
     }
+    // Enhanced (#375): spotlight the rocket on turn, dim the rest. Null in Classic.
+    const spot = enhancedBoard.enabled() && state.phase !== "game_over"
+      ? currentPlayer(state).id
+      : null;
+    const reduced = prefersReducedMotion();
+    const bob = spot !== null && bobOn ? bobOffset(performance.now()) : 0;
     for (const [pos, ships] of groups) {
       const node = board.nodes[pos];
       if (!node) continue;
@@ -6174,7 +6202,16 @@ function drawBoardScene(w: number, h: number): void {
         const x = px(node) + Math.cos(ang) * 18;
         const y = py(node) + Math.sin(ang) * 18;
         const moving = visualNode[pl.id] !== undefined;
-        drawRocketToken(ctx, x, y, pl.color, moving);
+        const look = rocketLook(pl.id, spot, reduced);
+        if (spot === null) {
+          drawRocketToken(ctx, x, y, pl.color, moving);
+          return;
+        }
+        if (look.spotlight) drawSpotlight(ctx, x, y, pl.color, look.staticRing);
+        ctx.save();
+        ctx.globalAlpha = look.alpha;
+        drawRocketToken(ctx, x, y + (look.spotlight ? bob : 0), pl.color, moving);
+        ctx.restore();
       });
     }
     // Enhanced arc hop (#373): posed ships (lift, nose along travel, squash).
@@ -6185,6 +6222,7 @@ function drawBoardScene(w: number, h: number): void {
       ctx.translate(pose.x, pose.y);
       ctx.rotate(pose.rot);
       ctx.scale(pose.across, pose.along);
+      if (spot !== null) ctx.globalAlpha = rocketLook(pl.id, spot, reduced).alpha;
       drawRocketToken(ctx, 0, 0, pl.color, true);
       ctx.restore();
     }
@@ -6321,9 +6359,113 @@ function fxShowOpts(s: GameState, when: "depart" | "arrive") {
     systemName: (id: string) => SYSTEMS[id as SystemId]?.name ?? id,
   };
 }
+// —— Enhanced turn spotlight, handoff banner, vignette, bob (#375). ——
+/** Active-rocket bob while a human waits to Roll (read by drawBoardScene). */
+let bobOn = false;
+let bobRaf = 0;
+let lastTurnKey = "";
+const turnOverlays = createTurnOverlays({
+  stage: boardStageEl,
+  place: () => {
+    const sr = boardStageEl.getBoundingClientRect();
+    if (sr.width <= 0 || sr.height <= 0) return null;
+    const rel = (el: Element | null): Rect | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+    };
+    const extra = [".travel-dice", ".delta-fx .fx-box", ".delta-fx .fx-ring"].flatMap((q) =>
+      Array.from(document.querySelectorAll(q)).map((e) => rel(e)),
+    );
+    const avoid = [...stageAvoidRects(rel), ...extra].filter((r): r is Rect => r !== null);
+    const sp = state ? stagePointOf(shipNodeId(currentPlayer(state).id, currentPlayer(state).position)) : null;
+    return {
+      stage: { w: sr.width, h: sr.height },
+      rocket: sp ? { x: sp.x, y: sp.y } : null,
+      scale: sp ? sp.scale : 1,
+      rockets: 1,
+      phonePortrait: !!window.matchMedia?.("(max-width: 420px) and (orientation: portrait)").matches,
+      avoid,
+    };
+  },
+});
+function bobLoop(): void {
+  bobRaf = 0;
+  if (!bobOn) return;
+  drawBoard();
+  bobRaf = requestAnimationFrame(bobLoop);
+}
+function turnFxReset(): void {
+  turnOverlays.clear();
+  lastTurnKey = "";
+  if (bobRaf) cancelAnimationFrame(bobRaf);
+  bobRaf = 0;
+  if (bobOn) {
+    bobOn = false;
+    drawBoard();
+  }
+}
+/** Called after each render / toggle: reads current player from state, never mutates it. */
+function syncTurnSpotlight(): void {
+  if (!enhancedBoard.enabled() || !state) {
+    turnFxReset();
+    return;
+  }
+  const p = currentPlayer(state);
+  // Handoff banner: once per seat turn, plays over existing time (never awaited).
+  const key = turnKey(state.gameTurn, p.id);
+  if (key !== lastTurnKey) {
+    lastTurnKey = key;
+    const plan = planHandoff({
+      speed: animSpeed,
+      reducedMotion: prefersReducedMotion(),
+      animMs,
+      alreadyAnnounced: false,
+      skipSeat: p.eliminated || state.phase === "game_over",
+    });
+    turnOverlays.showBanner(handoffText(rocketTitle(p)), p.color, p.id, plan);
+  }
+  // Vignette: duel, ledger card and auction only.
+  const open = (el: HTMLElement) => !el.classList.contains("hidden");
+  turnOverlays.setVignette(
+    vignetteVisible({
+      enabled: true,
+      duelOpen: open(duelRoot),
+      announceOpen: open(announceRoot),
+      auctionOpen: open(auctionRoot),
+    }),
+    animMs(FADE_BASE_MS),
+  );
+  // Waiting bob for the human rocket before Roll.
+  const next = bobActive({
+    enabled: true,
+    humanActive: p.agent === "human" && !p.eliminated,
+    awaitingRoll: state.phase === "await_action" && getLegalActions(state).roll,
+    busy: animating,
+    reducedMotion: prefersReducedMotion(),
+    speed: animSpeed,
+  });
+  if (next !== bobOn) {
+    bobOn = next;
+    if (next && !bobRaf) bobRaf = requestAnimationFrame(bobLoop);
+    else if (!next) {
+      if (bobRaf) cancelAnimationFrame(bobRaf);
+      bobRaf = 0;
+      drawBoard();
+    }
+  }
+}
+for (const el of [duelRoot, announceRoot, auctionRoot]) {
+  new MutationObserver(() => syncTurnSpotlight()).observe(el, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+}
 diceReposition = () => {
   if (travelDice.active()) travelDice.reposition();
   if (deltaFx.active()) deltaFx.reposition();
+  if (turnOverlays.bannerActive()) turnOverlays.reposition();
 };
 const boardModeToggle = document.getElementById(
   "board-mode-toggle",
@@ -6336,6 +6478,7 @@ if (boardModeToggle) {
       travelDice.clear(); // dice vanish immediately
       clearAllFx(); // chips/reactions too, incl. pending (#374)
     }
+    syncTurnSpotlight(); // enable: spotlight + banner; disable: already cleared (#375)
     eventFramed = null; // camera already reset by setMode (#379)
   });
 }
