@@ -8305,3 +8305,42 @@ html:not(.packaged-app) .support-strip-ios {
   .delta-fx .fx-motion { animation: none; }
   .delta-fx .fx-ring.sweep.fx-motion { opacity: 0.85; }
 }
+
+/* Enhanced Gravity Duel clash (#379): flash + shake. Never intercepts input. */
+.board-stage .duel-clash {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 6;
+  background: radial-gradient(circle, rgba(255, 244, 200, 0.95) 0%, rgba(255, 160, 80, 0.55) 40%, rgba(255, 160, 80, 0) 70%);
+  animation: duel-clash-flash var(--clash-ms, 420ms) ease-out both;
+}
+@keyframes duel-clash-flash {
+  0% { opacity: 0; transform: scale(0.4); }
+  25% { opacity: 1; transform: scale(1.1); }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+.board-stage.clash-shake {
+  animation: duel-clash-shake var(--shake-ms, 360ms) linear both;
+}
+@keyframes duel-clash-shake {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-4px, 2px); }
+  40% { transform: translate(4px, -2px); }
+  60% { transform: translate(-3px, -1px); }
+  80% { transform: translate(2px, 2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-stage.clash-shake { animation: none; }
+  .board-stage .duel-clash {
+    animation: duel-clash-fade var(--clash-ms, 140ms) ease-out both;
+  }
+  @keyframes duel-clash-fade {
+    0% { opacity: 0; }
+    30% { opacity: 0.85; }
+    100% { opacity: 0; }
+  }
+}
