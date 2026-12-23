@@ -15,6 +15,8 @@ import { createEnhancedBoard, prefersReducedMotion } from "./journey/enhancedBoa
 import { boardToScreen } from "./journey/camera";
 import { createTravelDice, dicePlan, type Rect } from "./journey/travelDice";
 import { type Beat, planBeat } from "./journey/cameraBeats";
+import { extractBoardDeltas } from "./journey/boardDeltas";
+import { createDeltaFx, fxPlan, type FxAnchor } from "./journey/deltaFx";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -22,6 +24,7 @@ import { isSoundOn, setSoundOn } from "./audio/settings";
 
 import { createV0Board, getNode, isPurchasable, nodeList } from "./core/board";
 import { formatMoney } from "./core/currency";
+import { SYSTEMS, type SystemId } from "./core/systems";
 import {
   LANE_STROKE_WIDTH,
   laneStrokeStyle,
@@ -1805,6 +1808,12 @@ async function applyActionAnimated(
   const from = actor.position;
   let after = applyAction(before, action);
 
+  // Enhanced (#374): signed chips + space reactions from the state diff.
+  // Fire-and-forget overlay; never awaited, never touches state.
+  deltaFx.clear();
+  const fx = enhancedBoard.enabled() ? extractBoardDeltas(before, after) : null;
+  if (fx) deltaFx.show(fx, fxShowOpts(before, "depart"));
+
   if (action.type === "roll") cue("diceRoll", "tap");
   // Enhanced (#378): human travel roll tumbles two dice on the board stage.
   // Not awaited: the dice never delay the roll or the move.
@@ -1843,6 +1852,7 @@ async function applyActionAnimated(
     }
   }
   if (action.type === "move" || action.type === "end_turn") travelDice.clear();
+  if (fx && enhancedBoard.enabled()) deltaFx.show(fx, fxShowOpts(after, "arrive"));
 
   // Animate duel dice when human just rolled in a duel
   if (
@@ -1866,7 +1876,12 @@ async function applyActionAnimated(
     await animateDicePair(a, b, after.pendingDuel.defenderRoll);
   }
 
+  const afterAction = after;
   after = resolveDuelAiFully(after);
+  // Enhanced (#374): duel knockback rent happens in the auto-resolve step.
+  if (enhancedBoard.enabled() && after !== afterAction) {
+    deltaFx.show(extractBoardDeltas(afterAction, after), fxShowOpts(after, "arrive"));
+  }
   after = await presentNewDuelResult(before, after);
   after = await presentAnnouncementIfAny(after);
   return after;
@@ -1935,6 +1950,7 @@ async function runAiUntilHumanOrEnd(s: GameState): Promise<GameState> {
 }
 
 async function commitState(next: GameState): Promise<void> {
+  deltaFx.clear(); // new game / restart: drop any live chips (#374)
   hideWelcomeCard();
   state = next;
   setSetupCollapsed(true);
@@ -4878,6 +4894,7 @@ btnSelf.addEventListener("click", () => {
   hideWelcomeCard();
   includeHuman.checked = false;
   visualNode = {};
+  deltaFx.clear();
   let s = createGame({
     playerCount: Number(playerCountInput.value) || 4,
     humanSeat: false,
@@ -5988,6 +6005,23 @@ const enhancedBoard = createEnhancedBoard({
 
 // —— Enhanced travel dice (#378): reuse duel die art/animation on the stage. ——
 const boardStageEl = document.getElementById("board-stage") as HTMLElement;
+/** Stage-relative rects overlays must keep clear of (controls, telemetry, toggle). */
+function stageAvoidRects(
+  rel: (el: Element | null) => Rect | null,
+  extra: string[] = [],
+): Rect[] {
+  return [
+    "#btn-roll",
+    "#btn-end",
+    "#btn-handbook-header",
+    "#telemetry",
+    ".board-mode-field",
+    "#board-recenter",
+    ...extra,
+  ]
+    .map((q) => rel(document.querySelector(q)))
+    .filter((r): r is Rect => r !== null);
+}
 const travelDice = createTravelDice({
   stage: boardStageEl,
   plan: () =>
@@ -6004,16 +6038,7 @@ const travelDice = createTravelDice({
       if (r.width <= 0 || r.height <= 0) return null;
       return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
     };
-    const avoid = [
-      "#btn-roll",
-      "#btn-end",
-      "#btn-handbook-header",
-      "#telemetry",
-      ".board-mode-field",
-      "#board-recenter",
-    ]
-      .map((q) => rel(document.querySelector(q)))
-      .filter((r): r is Rect => r !== null);
+    const avoid = stageAvoidRects(rel);
     let rocket: { x: number; y: number } | null = null;
     let scale = 1;
     let rockets = 1;
@@ -6050,8 +6075,53 @@ const travelDice = createTravelDice({
     };
   },
 });
+// —— Enhanced delta chips + space reactions (#374). ——
+const deltaFx = createDeltaFx({
+  stage: boardStageEl,
+  fmtMoney: formatMoney,
+  plan: () => fxPlan(animMs, prefersReducedMotion(), animSpeed === "instant"),
+  avoid: () => {
+    const sr = boardStageEl.getBoundingClientRect();
+    const rel = (el: Element | null): Rect | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+    };
+    return stageAvoidRects(rel, [".travel-dice"]);
+  },
+  anchorOf: (nodeId): FxAnchor | null => {
+    if (!lastProject) return null;
+    const node = lastProject.board.nodes[nodeId];
+    if (!node) return null;
+    const sr = boardStageEl.getBoundingClientRect();
+    const cr = canvas.getBoundingClientRect();
+    if (sr.width <= 0 || cr.width <= 0) return null;
+    const bp = lastProject.project(node.x, node.y);
+    const cam = enhancedBoard.camera();
+    const cp = cam ? boardToScreen(cam, bp.x, bp.y, canvas.width, canvas.height) : bp;
+    const css = cr.width / canvas.width;
+    return {
+      x: cr.left - sr.left + cp.x * css,
+      y: cr.top - sr.top + cp.y * (cr.height / canvas.height),
+      scale: css * (cam ? cam.zoom : 1),
+      rockets: 0,
+    };
+  },
+});
+/** Chips/reactions options: rocket counts + colors read from `s` (no mutation). */
+function fxShowOpts(s: GameState, when: "depart" | "arrive") {
+  return {
+    when,
+    rocketsAt: (nodeId: string) =>
+      s.players.filter((q) => !q.eliminated && q.position === nodeId).length,
+    colorOf: (id: string) => s.players.find((q) => q.id === id)?.color ?? "#9fb0d0",
+    systemName: (id: string) => SYSTEMS[id as SystemId]?.name ?? id,
+  };
+}
 diceReposition = () => {
   if (travelDice.active()) travelDice.reposition();
+  if (deltaFx.active()) deltaFx.reposition();
 };
 const boardModeToggle = document.getElementById(
   "board-mode-toggle",
@@ -6060,7 +6130,10 @@ if (boardModeToggle) {
   boardModeToggle.checked = enhancedBoard.enabled();
   boardModeToggle.addEventListener("change", () => {
     enhancedBoard.setMode(boardModeToggle.checked ? "enhanced" : "classic");
-    if (!enhancedBoard.enabled()) travelDice.clear(); // dice vanish immediately
+    if (!enhancedBoard.enabled()) {
+      travelDice.clear(); // dice vanish immediately
+      deltaFx.clear(); // chips/reactions too (#374)
+    }
   });
 }
 

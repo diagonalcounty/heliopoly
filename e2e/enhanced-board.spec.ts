@@ -77,3 +77,81 @@ test("travel dice: none in Classic", async ({ page }) => {
   await expect(page.locator("#telemetry")).toContainText("DICE");
   await expect(page.locator(".travel-dice")).toHaveCount(0);
 });
+
+/** Record every delta chip/reaction the moment it is added (Instant keeps them only briefly). */
+async function watchFx(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __fx: unknown[] };
+    w.__fx = [];
+    const stage = document.getElementById("board-stage")!;
+    const snap = (el: HTMLElement) => {
+      const d = el.getBoundingClientRect();
+      const st = stage.getBoundingClientRect();
+      const hits = ["#btn-roll", "#btn-end", "#btn-handbook-header", "#telemetry", "#board-recenter", ".board-mode-field"].map((q) => {
+        const b = document.querySelector(q)?.getBoundingClientRect();
+        return !!b && b.width > 0 && d.left < b.right && b.left < d.right && d.top < b.bottom && b.top < d.bottom;
+      });
+      w.__fx.push({
+        cls: el.className,
+        text: el.textContent,
+        pe: getComputedStyle(el).pointerEvents,
+        rootPe: getComputedStyle(el.parentElement!).pointerEvents,
+        inside: d.left >= st.left - 1 && d.top >= st.top - 1 && d.right <= st.right + 1 && d.bottom <= st.bottom + 1,
+        hits,
+      });
+    };
+    new MutationObserver((muts) => {
+      for (const m of muts)
+        for (const n of Array.from(m.addedNodes))
+          if (n instanceof HTMLElement && n.classList.contains("delta-fx"))
+            n.querySelectorAll<HTMLElement>(".fx-box").forEach(snap);
+      document.querySelectorAll<HTMLElement>(".delta-fx .fx-box").forEach((el) => {
+        if (!(el as unknown as { __s?: boolean }).__s) {
+          (el as unknown as { __s?: boolean }).__s = true;
+          snap(el);
+        }
+      });
+    }).observe(stage, { childList: true, subtree: true });
+  });
+}
+
+test("delta chips: Enhanced shows signed chips on the board, clear of controls; Classic shows none", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await page.locator("#board-mode-toggle").check();
+  await watchFx(page);
+  await expect(page.locator("#btn-roll")).toBeEnabled();
+  await page.locator("#btn-roll").click();
+  await page.locator("#btn-roll").click(); // move
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __fx: unknown[] }).__fx.length), { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  const recs = await page.evaluate(
+    () =>
+      (window as unknown as {
+        __fx: { text: string; pe: string; rootPe: string; inside: boolean; hits: boolean[]; cls: string }[];
+      }).__fx,
+  );
+  for (const r of recs) {
+    expect(r.pe).toBe("none");
+    expect(r.rootPe).toBe("none");
+    expect(r.inside).toBe(true);
+    expect(r.hits.some(Boolean)).toBe(false);
+    if (r.cls.includes("delta-chip") && !r.cls.includes("out")) expect(r.text).toMatch(/^[+\u2212]/);
+  }
+  // Toggling Enhanced off removes any live overlay at once.
+  await page.locator("#board-mode-toggle").uncheck();
+  await expect(page.locator(".delta-fx")).toHaveCount(0);
+});
+
+test("delta chips: none in Classic", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await watchFx(page);
+  await expect(page.locator("#btn-roll")).toBeEnabled();
+  await page.locator("#btn-roll").click();
+  await page.locator("#btn-roll").click(); // move
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as unknown as { __fx: unknown[] }).__fx.length)).toBe(0);
+  await expect(page.locator(".delta-fx")).toHaveCount(0);
+});
