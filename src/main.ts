@@ -12,6 +12,8 @@ import {
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
 import { createEnhancedBoard, prefersReducedMotion } from "./journey/enhancedBoard";
+import { boardToScreen } from "./journey/camera";
+import { createTravelDice, dicePlan, type Rect } from "./journey/travelDice";
 import { type Beat, planBeat } from "./journey/cameraBeats";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
@@ -1293,8 +1295,10 @@ async function animateDicePair(
   d1El: HTMLElement,
   d2El: HTMLElement,
   final: { d1: number; d2: number },
+  /** Enhanced travel dice (#378): abort the tumble early / skip the cue. */
+  opts?: { shouldStop?: () => boolean; silent?: boolean },
 ): Promise<void> {
-  cue("diceRoll", "tap");
+  if (!opts?.silent) cue("diceRoll", "tap");
   if (animSpeed === "instant") {
     setDie(d1El, final.d1, false);
     setDie(d2El, final.d2, false);
@@ -1302,6 +1306,7 @@ async function animateDicePair(
   }
   const frames = animSpeed === "fast" ? 6 : DICE_FRAMES;
   for (let i = 0; i < frames; i++) {
+    if (opts?.shouldStop?.()) return;
     setDie(d1El, 1 + Math.floor(Math.random() * 6), true);
     setDie(d2El, 1 + Math.floor(Math.random() * 6), true);
     await sleep(DICE_FRAME_MS);
@@ -1801,6 +1806,14 @@ async function applyActionAnimated(
   let after = applyAction(before, action);
 
   if (action.type === "roll") cue("diceRoll", "tap");
+  // Enhanced (#378): human travel roll tumbles two dice on the board stage.
+  // Not awaited: the dice never delay the roll or the move.
+  if (action.type === "roll") {
+    if (enhancedBoard.enabled() && actor.agent === "human" && after.lastRoll) {
+      void travelDice.show(after.lastRoll);
+    }
+  }
+  if (action.type === "move") travelDice.settleNow(); // settled before first hop
   if (action.type === "buy" && after.owners !== before.owners) {
     cue("claim", "claim");
   }
@@ -1829,6 +1842,7 @@ async function applyActionAnimated(
       await animatePath(actor.id, path.frames, actor.agent === "ai", route);
     }
   }
+  if (action.type === "move" || action.type === "end_turn") travelDice.clear();
 
   // Animate duel dice when human just rolled in a duel
   if (
@@ -5598,6 +5612,9 @@ function getStarField(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
+/** Set once the travel dice exist (#378); avoids a TDZ on early redraws. */
+let diceReposition: (() => void) | null = null;
+
 function drawBoard(): void {
   const w = canvas.width;
   const h = canvas.height;
@@ -5615,6 +5632,8 @@ function drawBoard(): void {
   ctx.translate(-cam.cx, -cam.cy);
   drawBoardScene(w, h);
   ctx.restore();
+  // Dice follow the live camera (#378) so a glide never drifts them onto the rocket.
+  diceReposition?.();
 }
 
 function drawBoardScene(w: number, h: number): void {
@@ -5966,6 +5985,74 @@ const enhancedBoard = createEnhancedBoard({
   redraw: () => drawBoard(),
   animMs,
 });
+
+// —— Enhanced travel dice (#378): reuse duel die art/animation on the stage. ——
+const boardStageEl = document.getElementById("board-stage") as HTMLElement;
+const travelDice = createTravelDice({
+  stage: boardStageEl,
+  plan: () =>
+    dicePlan(animMs, prefersReducedMotion(), animSpeed === "instant"),
+  setDie: (el, v, rolling) => setDie(el, v, rolling),
+  animate: (a, b, final, shouldStop) =>
+    animateDicePair(a, b, final, { shouldStop, silent: true }),
+  place: () => {
+    const sr = boardStageEl.getBoundingClientRect();
+    if (sr.width <= 0 || sr.height <= 0) return null;
+    const rel = (el: Element | null): Rect | null => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+    };
+    const avoid = [
+      "#btn-roll",
+      "#btn-end",
+      "#btn-handbook-header",
+      "#telemetry",
+      ".board-mode-field",
+      "#board-recenter",
+    ]
+      .map((q) => rel(document.querySelector(q)))
+      .filter((r): r is Rect => r !== null);
+    let rocket: { x: number; y: number } | null = null;
+    let scale = 1;
+    let rockets = 1;
+    const cur = state ? currentPlayer(state) : null;
+    if (cur && lastProject) {
+      const node = lastProject.board.nodes[shipNodeId(cur.id, cur.position)];
+      if (node) {
+        const bp = lastProject.project(node.x, node.y);
+        const cam = enhancedBoard.camera();
+        const cp = cam
+          ? boardToScreen(cam, bp.x, bp.y, canvas.width, canvas.height)
+          : bp;
+        const cr = canvas.getBoundingClientRect();
+        const css = cr.width / canvas.width;
+        rocket = {
+          x: cr.left - sr.left + cp.x * css,
+          y: cr.top - sr.top + cp.y * (cr.height / canvas.height),
+        };
+        scale = css * (cam ? cam.zoom : 1);
+        rockets = state!.players.filter(
+          (q) => !q.eliminated && shipNodeId(q.id, q.position) === shipNodeId(cur.id, cur.position),
+        ).length;
+      }
+    }
+    return {
+      stage: { w: sr.width, h: sr.height },
+      rocket,
+      scale,
+      rockets,
+      phonePortrait: !!window.matchMedia?.(
+        "(max-width: 420px) and (orientation: portrait)",
+      ).matches,
+      avoid,
+    };
+  },
+});
+diceReposition = () => {
+  if (travelDice.active()) travelDice.reposition();
+};
 const boardModeToggle = document.getElementById(
   "board-mode-toggle",
 ) as HTMLInputElement | null;
@@ -5973,6 +6060,7 @@ if (boardModeToggle) {
   boardModeToggle.checked = enhancedBoard.enabled();
   boardModeToggle.addEventListener("change", () => {
     enhancedBoard.setMode(boardModeToggle.checked ? "enhanced" : "classic");
+    if (!enhancedBoard.enabled()) travelDice.clear(); // dice vanish immediately
   });
 }
 
