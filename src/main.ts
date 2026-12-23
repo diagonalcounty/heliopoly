@@ -2947,9 +2947,7 @@ function armBotEvoTimer(pauseMs?: number): void {
       clearBotEvoTimer();
       return;
     }
-    const prev = botEvoState;
     botEvoState = tick(botEvoState);
-    if (botEvoFallingReplaced(prev, botEvoState)) clearBotEvoFallingUpgrade();
     renderBotEvo();
     afterBotEvoLand();
   }, wait);
@@ -3004,17 +3002,15 @@ const BOTEVO_UPGRADE_MS = 520;
 let botEvoUpgradeTimer: number | null = null;
 /** True while the falling cell should wear the upgrade highlight (#363). */
 let botEvoUpgradeFalling = false;
+/** spawnSeq of the falling bot that was upgraded; ring only shows on it. */
+let botEvoUpgradeFallingSeq = -1;
 
 function clearBotEvoFallingUpgrade(): void {
   botEvoUpgradeFalling = false;
+  botEvoUpgradeFallingSeq = -1;
   botEvoGridEl
     .querySelectorAll(".botevo-cell.is-upgraded")
     .forEach((el) => el.classList.remove("is-upgraded"));
-}
-
-/** Landing (new grid object) or loss means the falling bot was replaced. */
-function botEvoFallingReplaced(prev: BotState, next: BotState): boolean {
-  return next.grid !== prev.grid || next.phase !== "falling";
 }
 
 function botEvoReducedMotion(): boolean {
@@ -3044,6 +3040,7 @@ function playBotEvoUpgradeFx(
     : null;
   if (fallingEl) {
     botEvoUpgradeFalling = true;
+    botEvoUpgradeFallingSeq = botEvoState?.spawnSeq ?? -1;
     fallingEl.classList.add("is-upgraded");
   }
   cue("botUpgrade");
@@ -3398,7 +3395,14 @@ function renderBotEvo(): void {
       const morphing = morph.has(`${r},${c}`);
       if (live.has(`${r},${c}`)) btn.classList.add("is-live");
       if (falling) btn.classList.add("is-falling");
-      if (falling && botEvoUpgradeFalling) btn.classList.add("is-upgraded");
+      if (
+        falling &&
+        botEvoUpgradeFalling &&
+        botEvoState.phase === "falling" &&
+        botEvoState.spawnSeq === botEvoUpgradeFallingSeq
+      ) {
+        btn.classList.add("is-upgraded");
+      }
       if (morphing) btn.classList.add("is-morph");
       if (newLand.has(`${r},${c}`)) btn.classList.add("is-land");
       if (landed) {
@@ -3735,9 +3739,7 @@ function botEvoDrop(): void {
   ) {
     return;
   }
-  const prev = botEvoState;
   botEvoState = hardDrop(botEvoState);
-  if (botEvoFallingReplaced(prev, botEvoState)) clearBotEvoFallingUpgrade();
   cue("botDrop", "tap");
   renderBotEvo();
   afterBotEvoLand();

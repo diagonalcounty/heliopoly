@@ -176,6 +176,11 @@ export interface BotState {
    * upgraded by the clear (pre-shift queue[0]; #363). Transient; not saved.
    */
   justUpgradedFalling: boolean;
+  /**
+   * Increments each time a new falling bot spawns. Lets the UI tie transient
+   * FX to one specific falling bot across gravity steps (#363). Not saved.
+   */
+  spawnSeq: number;
 }
 
 /**
@@ -320,6 +325,7 @@ function cloneState(state: BotState): BotState {
     justRecycled: state.justRecycled.map((r) => ({ ...r })),
     justUpgraded: state.justUpgraded.slice(),
     justUpgradedFalling: state.justUpgradedFalling,
+    spawnSeq: state.spawnSeq,
   };
 }
 
@@ -405,6 +411,7 @@ export function startBotEvo(seed?: number): BotState {
     pendingWiden: false,
     justUpgraded: [],
     justUpgradedFalling: false,
+    spawnSeq: 0,
   };
   startFall(state);
   return state;
@@ -937,6 +944,7 @@ function spawnNext(state: BotState): void {
   sharp.push(false);
   state.recycleSharp = sharp;
   state.current = next;
+  state.spawnSeq += 1;
   state.rng = picked.rng;
   state.bag = picked.bag;
   state.fallRow = null;
@@ -1236,6 +1244,7 @@ function parseState(value: unknown): BotState | null {
     pendingWiden: raw.pendingWiden,
     justUpgraded: [],
     justUpgradedFalling: false,
+    spawnSeq: 0,
   };
 }
 

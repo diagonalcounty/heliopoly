@@ -874,6 +874,15 @@ const I6: PieceId[] = ["i", "i", "i", "i", "i", "i"];
   const plain = hardDrop(aimColumn(startBotEvoAt(3, 1), 0));
   assert(plain.justUpgradedFalling === false, "no clear -> justUpgradedFalling false");
 }
+{
+  // spawnSeq (#363): stable across gravity/aim on one falling bot; bumps on the next spawn
+  const s0 = startBotEvoAt(3, 5);
+  const t1 = tick(s0);
+  const a1 = aimColumn(t1, 0);
+  assert(t1.spawnSeq === s0.spawnSeq && a1.spawnSeq === s0.spawnSeq, "spawnSeq survives tick/aim clones");
+  const dropped = hardDrop(s0);
+  assert(dropped.spawnSeq === s0.spawnSeq + 1, "spawnSeq increments when the next bot spawns");
+}
 function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before: BotState; after: BotState } {
   let s = startBotEvoAt(n, seed);
   s = { ...s, grid: s.grid.map((r) => r.slice()), queue: queue.slice(), current: "plus" };
