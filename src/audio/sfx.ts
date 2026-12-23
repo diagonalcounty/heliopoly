@@ -4,7 +4,8 @@ import { isSoundOn } from "./settings";
 export type SfxName =
   | "diceRoll" | "hop" | "claim" | "duelClash" | "duelWin" | "gameWin" | "gameLoss"
   | "botDrop" | "botJoin" | "botEvolve" | "botUpgrade" | "puzzleTap" | "puzzleSolve"
-  | "urpOk" | "urpBad" | "uiTap";
+  | "urpOk" | "urpBad" | "uiTap"
+  | "whoosh" | "diceSettle" | "chipGain" | "chipLoss" | "monopolySting" | "rotationChime";
 
 type Note = {
   /** start offset seconds */ at: number;
@@ -49,6 +50,13 @@ const SOUNDS: Record<SfxName, { notes: Note[]; noise?: { at: number; dur: number
   urpOk: { notes: [n(0, 600, 0.07, { gain: 0.07 }), n(0.07, 800, 0.1, { gain: 0.07 })] },
   urpBad: { notes: [n(0, 220, 0.16, { type: "triangle", to: 170, gain: 0.08 })] },
   uiTap: { notes: [n(0, 480, 0.03, { type: "triangle", gain: 0.035 })] },
+  // #376 Journey Enhanced Board cues: soft, short, synthesized.
+  whoosh: { notes: [n(0, 260, 0.22, { type: "triangle", to: 420, gain: 0.022 })], noise: { at: 0, dur: 0.2, gain: 0.014 } },
+  diceSettle: { notes: [n(0, 330, 0.05, { type: "triangle", gain: 0.05 }), n(0.06, 247, 0.07, { type: "triangle", gain: 0.04 })] },
+  chipGain: { notes: [n(0, 784, 0.07, { gain: 0.05 }), n(0.07, 1047, 0.12, { gain: 0.05 })] },
+  chipLoss: { notes: [n(0, 392, 0.09, { type: "triangle", gain: 0.05 }), n(0.09, 294, 0.14, { type: "triangle", gain: 0.05 })] },
+  monopolySting: { notes: [n(0, 523, 0.08), n(0.08, 659, 0.08), n(0.16, 784, 0.08), n(0.24, 1047, 0.24, { gain: 0.09 })] },
+  rotationChime: { notes: [n(0, 880, 0.3, { gain: 0.06 }), n(0.12, 1319, 0.34, { gain: 0.045 }), n(0.26, 1760, 0.4, { type: "triangle", gain: 0.03 })] },
 };
 
 type Ctx = AudioContext;

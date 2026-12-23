@@ -323,3 +323,78 @@ test("Classic default parity: no spotlight overlays and Roll/End stay on screen"
     expect(bb.top + bb.height).toBeLessThanOrEqual(844);
   }
 });
+
+test("ambient/milestones (#376): none in Classic; Enhanced toggle-off clears; no horizontal overflow", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  await page.locator("#board-mode-toggle").check();
+  await page.waitForTimeout(300); // ambient loop running: still no overlays, no overflow
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(await overflow()).toBe(false);
+  for (const id of ["#btn-roll", "#btn-end"]) {
+    const bb = await boxOf(page, id);
+    expect(bb.top + bb.height).toBeLessThanOrEqual(844);
+  }
+  await page.locator("#board-mode-toggle").uncheck();
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  expect(await overflow()).toBe(false);
+});
+
+test("win celebration (#376): CSS puts it above #end-root, click-through", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  const r = await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.className = "milestone-fx milestone-fx-win";
+    document.body.appendChild(el);
+    const cs = getComputedStyle(el);
+    const end = getComputedStyle(document.getElementById("end-root")!);
+    const out = {
+      parentIsBody: el.parentElement === document.body,
+      position: cs.position,
+      pointer: cs.pointerEvents,
+      z: Number(cs.zIndex),
+      endZ: Number(end.zIndex),
+    };
+    el.remove();
+    return out;
+  });
+  expect(r.parentIsBody).toBe(true);
+  expect(r.position).toBe("fixed");
+  expect(r.pointer).toBe("none");
+  expect(r.z).toBeGreaterThan(r.endZ);
+  expect(r.z).toBeGreaterThan(1100);
+
+  // Phone (390x844) and iPad portrait (820x1180): #160 raises #end-root to
+  // z-index 2000 !important, so the win overlay must still be strictly above it.
+  for (const vp of [
+    { width: 390, height: 844 },
+    { width: 820, height: 1180 },
+  ]) {
+    await page.setViewportSize(vp);
+    const m = await page.evaluate(() => {
+      // The #160 rule only applies to #end-root:not(.hidden); measure it as shown.
+      const endRoot = document.getElementById("end-root")!;
+      const wasHidden = endRoot.classList.contains("hidden");
+      endRoot.classList.remove("hidden");
+      const el = document.createElement("div");
+      el.className = "milestone-fx milestone-fx-win";
+      document.body.appendChild(el);
+      const out = {
+        winZ: Number(getComputedStyle(el).zIndex),
+        endZ: Number(getComputedStyle(document.getElementById("end-root")!).zIndex),
+        pointer: getComputedStyle(el).pointerEvents,
+      };
+      el.remove();
+      if (wasHidden) endRoot.classList.add("hidden");
+      return out;
+    });
+    expect(m.endZ, "end-root z at " + vp.width + "x" + vp.height).toBeGreaterThanOrEqual(1100);
+    expect(m.winZ, "win z > end z at " + vp.width + "x" + vp.height).toBeGreaterThan(m.endZ);
+    expect(m.pointer).toBe("none");
+  }
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+});
