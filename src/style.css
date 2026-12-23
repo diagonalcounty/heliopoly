@@ -7915,36 +7915,84 @@ html:not(.packaged-app) .support-strip-ios {
   z-index: 2300;
 }
 
+/* Softer warm frame (#369): the growing arm must be the brightest element. */
 .botevo-queue-egg.is-upgraded {
-  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 217, 90, 0.6), 0 0 7px rgba(255, 217, 120, 0.3);
   border-radius: 10px;
+  /* Staged above neighbouring slots while the arm sprouts. */
+  z-index: 6;
+}
+/* Mosaic slots clip their pixel grid; let the staged sprout show above it. */
+.botevo-queue-egg[data-pixel].is-upgraded,
+.botevo-queue-egg[data-pixel].is-upgraded .botevo-mosaic-up,
+.botevo-queue-egg[data-pixel].is-upgraded .botevo-mosaic-down {
+  overflow: visible;
 }
 
 .botevo-cell.is-falling.is-upgraded {
-  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 217, 90, 0.6), 0 0 7px rgba(255, 217, 120, 0.3);
   border-radius: 10px;
 }
 
 .botevo-fly.is-recycle.is-upgrading {
-  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 217, 90, 0.6), 0 0 7px rgba(255, 217, 120, 0.3);
 }
 
+.botevo-spark.is-trail {
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  box-shadow: 0 0 6px rgba(255, 217, 120, 0.7);
+}
+
+/* Impact puff at the socket (#369). Hidden for reduced motion below. */
+.botevo-burst {
+  position: fixed;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #fff0a8 35%, rgba(255, 217, 90, 0) 70%);
+  box-shadow: 0 0 14px 4px rgba(255, 230, 140, 0.85);
+  pointer-events: none;
+  z-index: 2301;
+  animation: botevo-burst 360ms ease-out both;
+}
+
+.botevo-socket-glow {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 217, 90, 0) 70%);
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+}
+.botevo-socket-glow[data-dir="N"] { left: 50%; top: 17%; }
+.botevo-socket-glow[data-dir="S"] { left: 50%; top: 83%; }
+.botevo-socket-glow[data-dir="E"] { left: 83%; top: 50%; }
+.botevo-socket-glow[data-dir="W"] { left: 17%; top: 50%; }
+
 @media (prefers-reduced-motion: no-preference) {
+  /* Staging (#369): impact at 240 ms; a rebuild resumes via negative delay. */
   .botevo-queue-egg.is-upgraded {
-    animation: botevo-upgrade-pop 520ms ease-out;
+    animation: botevo-stage 560ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
   }
   .botevo-fly.is-recycle.is-upgrading > .botevo-sprite {
     animation: botevo-upgrade-pop 280ms ease-out;
   }
 
   /* New connector sprouts from the body edge (#365). Origin is set inline
-     per arm in viewBox units, so transform-box must be view-box. */
+     per arm in viewBox units, so transform-box must be view-box.
+     Held at scale 0 until impact (240 ms), ~400 ms S-curve with overshoot. */
   .botevo-arm.is-growing {
     transform-box: view-box;
     pointer-events: none;
-    animation-duration: 800ms;
-    animation-delay: 200ms; /* spark reaches the slot at ~260 ms */
-    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); /* S-curve */
+    animation-duration: 400ms;
+    animation-delay: 240ms;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
     animation-fill-mode: both;
   }
   .botevo-arm.is-growing[data-dir="N"],
@@ -7960,15 +8008,35 @@ html:not(.packaged-app) .support-strip-ios {
     animation-delay: 0ms;
     animation-duration: 280ms;
   }
-  /* Ring re-applied after a mid-grow re-render: don't replay the pop. */
-  .botevo-queue-egg.is-upgraded.is-resumed,
-  .botevo-cell.is-falling.is-upgraded-restored {
-    animation: none;
+  /* Falling bot has no staging pop; its arm still sprouts at impact. */
+
+  /* Body recoil opposite the arm (N arm -> down, E -> left ...). */
+  .botevo-bot[data-recoil] {
+    animation: botevo-recoil-s 400ms ease-out var(--botevo-recoil-delay, 240ms) both;
+  }
+  .botevo-bot[data-recoil="N"] { animation-name: botevo-recoil-n; }
+  .botevo-bot[data-recoil="E"] { animation-name: botevo-recoil-e; }
+  .botevo-bot[data-recoil="S"] { animation-name: botevo-recoil-s; }
+  .botevo-bot[data-recoil="W"] { animation-name: botevo-recoil-w; }
+
+  .botevo-socket-glow {
+    animation: botevo-socket-glow 460ms ease-out 240ms both;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .botevo-spark { display: none; }
+  .botevo-spark,
+  .botevo-burst,
+  .botevo-socket-glow { display: none; }
+  .botevo-queue-egg.is-upgraded,
+  .botevo-bot[data-recoil],
+  .botevo-arm.is-growing {
+    animation-name: none;
+  }
+  /* Full arm immediately, static warm highlight. */
+  .botevo-arm.is-growing {
+    filter: drop-shadow(0 0 2px rgba(255, 217, 90, 0.9));
+  }
 }
 
 @keyframes botevo-upgrade-pop {
@@ -7977,12 +8045,41 @@ html:not(.packaged-app) .support-strip-ios {
   100% { transform: scale(1); }
 }
 
+/* Stage the mutating slot ~1.27x, hold through the sprout, settle to 1. */
+@keyframes botevo-stage {
+  0% { transform: scale(1); }
+  20% { transform: scale(1.27); }
+  72% { transform: scale(1.27); }
+  100% { transform: scale(1); }
+}
+
+@keyframes botevo-burst {
+  0% { transform: scale(0.3); opacity: 1; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+@keyframes botevo-socket-glow {
+  0% { opacity: 0; transform: scale(0.4); }
+  25% { opacity: 1; transform: scale(1.3); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes botevo-recoil-n { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(2.5px); } }
+@keyframes botevo-recoil-s { 0%, 100% { transform: translateY(0); } 25% { transform: translateY(-2.5px); } }
+@keyframes botevo-recoil-e { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2.5px); } }
+@keyframes botevo-recoil-w { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(2.5px); } }
+
+/* Hot metal: glowing gold/white while extruding, overshoot, cool to #8a96a4. */
 @keyframes botevo-arm-grow-y {
-  0% { transform: scaleY(0); }
-  100% { transform: scaleY(1); }
+  0% { transform: scaleY(0); filter: brightness(2.6) sepia(1) saturate(3) drop-shadow(0 0 4px #ffe27a); }
+  55% { transform: scaleY(1.18); filter: brightness(2.2) sepia(1) saturate(3) drop-shadow(0 0 4px #ffd95a); }
+  75% { transform: scaleY(1); filter: brightness(1.6) sepia(0.6) saturate(2) drop-shadow(0 0 3px #ffd95a); }
+  100% { transform: scaleY(1); filter: brightness(1) sepia(0) saturate(1) drop-shadow(0 0 0 transparent); }
 }
 
 @keyframes botevo-arm-grow-x {
-  0% { transform: scaleX(0); }
-  100% { transform: scaleX(1); }
+  0% { transform: scaleX(0); filter: brightness(2.6) sepia(1) saturate(3) drop-shadow(0 0 4px #ffe27a); }
+  55% { transform: scaleX(1.18); filter: brightness(2.2) sepia(1) saturate(3) drop-shadow(0 0 4px #ffd95a); }
+  75% { transform: scaleX(1); filter: brightness(1.6) sepia(0.6) saturate(2) drop-shadow(0 0 3px #ffd95a); }
+  100% { transform: scaleX(1); filter: brightness(1) sepia(0) saturate(1) drop-shadow(0 0 0 transparent); }
 }

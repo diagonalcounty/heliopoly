@@ -36,7 +36,14 @@ const SOUNDS: Record<SfxName, { notes: Note[]; noise?: { at: number; dur: number
   botDrop: { notes: [n(0, 600, 0.18, { to: 300, type: "triangle" })] },
   botJoin: { notes: [n(0, 440, 0.09), n(0.09, 587, 0.14)] },
   botEvolve: { notes: [n(0, 392, 0.1), n(0.1, 494, 0.1), n(0.2, 587, 0.1), n(0.3, 784, 0.25)] },
-  botUpgrade: { notes: [n(0, 660, 0.05, { type: "triangle", gain: 0.04 }), n(0.05, 880, 0.07, { type: "triangle", gain: 0.04 })] },
+  // #369: fired at spark impact. Rising extrusion glide (~400 ms) then a crisp lock-in chime.
+  botUpgrade: {
+    notes: [
+      n(0, 440, 0.38, { type: "triangle", to: 880, gain: 0.05 }),
+      n(0.39, 1046, 0.16, { gain: 0.06 }),
+      n(0.39, 2093, 0.04, { type: "triangle", gain: 0.025 }),
+    ],
+  },
   puzzleTap: { notes: [n(0, 500, 0.04, { type: "triangle", gain: 0.06 })] },
   puzzleSolve: { notes: [n(0, 523, 0.1), n(0.1, 659, 0.1), n(0.2, 784, 0.1), n(0.3, 1047, 0.3)] },
   urpOk: { notes: [n(0, 600, 0.07, { gain: 0.07 }), n(0.07, 800, 0.1, { gain: 0.07 })] },
