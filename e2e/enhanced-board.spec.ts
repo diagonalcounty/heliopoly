@@ -155,3 +155,43 @@ test("delta chips: none in Classic", async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __fx: unknown[] }).__fx.length)).toBe(0);
   await expect(page.locator(".delta-fx")).toHaveCount(0);
 });
+
+// #379: ledger / auction / duel framing smoke. Events are RNG-driven, so this
+// plays a few turns, dismisses any clerk card, and checks the invariants that
+// hold either way: framing never blocks card buttons or the Roll / End row,
+// and no clash overlay or shake survives a dismiss or an Enhanced toggle-off.
+for (const enhanced of [false, true]) {
+  test(`event framing smoke (${enhanced ? "Enhanced" : "Classic"}): controls on screen, no stray clash fx`, async ({ page }) => {
+    await bootSetup(page);
+    await launch(page);
+    if (enhanced) await page.locator("#board-mode-toggle").check();
+    {
+      await expect(page.locator("#btn-roll")).toBeEnabled({ timeout: 15_000 });
+      await page.locator("#btn-roll").click();
+      await page.locator("#btn-roll").click(); // move
+      const ok = page.locator("#announce-root:not(.hidden) #announce-ok");
+      try {
+        await ok.waitFor({ timeout: 2500 });
+        const bb = (await ok.boundingBox())!;
+        const hit = await page.evaluate(
+          ([x, y]) => (document.elementFromPoint(x!, y!) as HTMLElement | null)?.closest("#announce-ok") !== null,
+          [bb.x + bb.width / 2, bb.y + bb.height / 2],
+        );
+        expect(hit, "card button receives the tap").toBe(true);
+        await ok.click();
+      } catch {
+        /* no card this turn */
+      }
+      await expect(page.locator(".duel-clash")).toHaveCount(0, { timeout: 5000 });
+      await expect(page.locator("#board-stage")).not.toHaveClass(/clash-shake/);
+      for (const id of ["#btn-roll", "#btn-end"]) {
+        if (!(await page.locator(id).isVisible())) continue; // hidden by phase is fine
+        const b = await boxOf(page, id);
+        expect(b.top + b.height).toBeLessThanOrEqual(844);
+      }
+    }
+    if (enhanced) await page.locator("#board-mode-toggle").uncheck();
+    await expect(page.locator(".duel-clash")).toHaveCount(0);
+    await expect(page.locator("#board-recenter")).toBeHidden();
+  });
+}

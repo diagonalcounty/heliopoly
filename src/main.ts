@@ -18,6 +18,13 @@ import { type Beat, planBeat } from "./journey/cameraBeats";
 import { extractBoardDeltas } from "./journey/boardDeltas";
 import { createDeltaFx, fxPlan, type FxAnchor } from "./journey/deltaFx";
 import { createFxDeferrer } from "./journey/fxLifecycle";
+import {
+  type FrameKind,
+  planClash,
+  planEventFrame,
+  planRelease,
+  shoveFromNode,
+} from "./journey/eventFraming";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -954,6 +961,11 @@ function showAnnouncement(s: GameState): boolean {
             : "Ledger event";
   announceTitle.textContent = a.title;
   announceBody.textContent = a.body;
+  // Enhanced (#379): frame the affected rocket behind the card.
+  if (enhancedBoard.enabled()) {
+    const cur = currentPlayer(s);
+    frameEvent("ledger", [shipNodeId(cur.id, cur.position)], false);
+  }
   const art = document.getElementById("announce-art");
   if (art) {
     art.hidden = false;
@@ -964,6 +976,7 @@ function showAnnouncement(s: GameState): boolean {
 
 function hideAnnouncement(): void {
   announceRoot.classList.add("hidden");
+  endEventFx(); // ease back to overview before the result reactions play (#379)
   if (state?.pendingAnnouncement) {
     state = { ...state, pendingAnnouncement: null };
   }
@@ -1013,6 +1026,7 @@ const auctionPassBtn = document.getElementById(
 function paintAuctionPrompt(): void {
   if (!state || !humanAuctionNeedsInput(state) || !state.pendingAuction) {
     auctionRoot.classList.add("hidden");
+    if (eventFramed === "auction") endEventFx();
     return;
   }
   const a = state.pendingAuction;
@@ -1080,8 +1094,11 @@ function setBusy(busy: boolean): void {
   if (!busy) renderSide();
 }
 
+/** Enhanced duel clash (#379): loser drawn on the duel space until the shove lands. Visual only. */
+let shoveHold: Record<string, string> = {};
+
 function shipNodeId(playerId: string, logicalPos: string): string {
-  return visualNode[playerId] ?? logicalPos;
+  return visualNode[playerId] ?? shoveHold[playerId] ?? logicalPos;
 }
 
 async function animatePath(
@@ -1205,6 +1222,130 @@ function runCameraBeat(
   return plan;
 }
 
+// —— Enhanced ledger / auction / duel framing (#379). Thin: planning is pure. ——
+let eventFramed: FrameKind | null = null;
+let clashTimers: number[] = [];
+let clashEl: HTMLElement | null = null;
+const stageEl = () => document.getElementById("board-stage") as HTMLElement;
+
+function beatViewportNow() {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    w: canvas.width,
+    h: canvas.height,
+    screenW: rect.width || window.innerWidth,
+    screenH: window.innerHeight,
+  };
+}
+
+function duelNodeIds(s: GameState, d: NonNullable<GameState["pendingDuel"]>): string[] {
+  const c = s.players.find((p) => p.id === d.challengerId);
+  const def = s.players.find((p) => p.id === d.defenderId);
+  const ids = [d.nodeId];
+  if (c) ids.push(shipNodeId(c.id, c.position));
+  if (def) ids.push(shipNodeId(def.id, def.position));
+  return [...new Set(ids)];
+}
+
+/** Glide to the affected body / rockets. No-op in Classic. */
+function frameEvent(kind: FrameKind, nodeIds: string[], humanDecision: boolean): void {
+  if (!enhancedBoard.enabled() || !lastProject || !state) return;
+  const points = nodeIds
+    .map((id) => lastProject!.board.nodes[id])
+    .filter((n): n is NonNullable<typeof n> => !!n)
+    .map((n) => lastProject!.project(n.x, n.y));
+  const plan = planEventFrame({
+    kind,
+    points,
+    activePlayerIsHuman: currentPlayer(state).agent === "human",
+    humanDecision,
+    speed: animSpeed,
+    viewport: beatViewportNow(),
+    reducedMotion: prefersReducedMotion(),
+    manualPaused: enhancedBoard.manualPaused(),
+    animMs,
+  });
+  if (!plan.target) return;
+  enhancedBoard.moveCamera(plan.target, plan.durationMs);
+  eventFramed = kind;
+}
+
+/** Drop clash overlay, shake and the held loser position. Camera untouched. */
+function cancelClashFx(): void {
+  for (const t of clashTimers) window.clearTimeout(t);
+  clashTimers = [];
+  clashEl?.remove();
+  clashEl = null;
+  stageEl().classList.remove("clash-shake");
+  if (Object.keys(shoveHold).length) {
+    shoveHold = {};
+    drawBoard();
+  }
+}
+
+/** Card dismissed / New Game: clear clash state; ease back to overview if we framed. */
+function endEventFx(): void {
+  cancelClashFx();
+  if (!eventFramed) return;
+  eventFramed = null;
+  if (!enhancedBoard.enabled()) return;
+  const plan = planRelease(beatViewportNow(), animMs, prefersReducedMotion());
+  if (plan.target) enhancedBoard.moveCamera(plan.target, plan.durationMs);
+}
+
+/** Duel result: frame both rockets (+ duel space), hold the loser on it until the clash. */
+function beginDuelClash(before: GameState, after: GameState): (() => void) | null {
+  const r = after.lastDuelResult;
+  if (!enhancedBoard.enabled() || !r) return null;
+  const c = after.players.find((p) => p.name === r.challengerName);
+  const d = after.players.find((p) => p.name === r.defenderName);
+  const loser = r.loserName ? after.players.find((p) => p.name === r.loserName) : undefined;
+  if (!c || !d || !lastProject) return null;
+  const duelNode =
+    before.pendingDuel?.nodeId ??
+    Object.values(after.board.nodes).find((n) => n.name === r.nodeName)?.id ??
+    null;
+  const ids = [duelNode, c.position, d.position].filter((x): x is string => !!x);
+  frameEvent("duel", [...new Set(ids)], false);
+  const clash = planClash(animMs, prefersReducedMotion(), animSpeed === "instant");
+  const from = loser && clash.shove ? shoveFromNode(duelNode, loser.position) : null;
+  if (loser && from) {
+    shoveHold[loser.id] = from;
+    drawBoard();
+  }
+  return () => {
+    if (!clash.flash || !enhancedBoard.enabled()) return;
+    const at = stagePointOf(duelNode ?? c.position);
+    if (at) {
+      const el = document.createElement("div");
+      el.className = "duel-clash";
+      el.style.left = `${at.x}px`;
+      el.style.top = `${at.y}px`;
+      el.style.setProperty("--clash-ms", `${clash.flashMs}ms`);
+      stageEl().appendChild(el);
+      clashEl = el;
+    }
+    if (clash.shake) {
+      stageEl().style.setProperty("--shake-ms", `${clash.shakeMs}ms`);
+      stageEl().classList.add("clash-shake");
+    }
+    // The shove lands as the flash peaks; final spot comes from game state.
+    clashTimers.push(
+      window.setTimeout(() => {
+        if (loser && shoveHold[loser.id]) {
+          delete shoveHold[loser.id];
+          drawBoard();
+        }
+      }, Math.round(clash.flashMs * 0.35)),
+      window.setTimeout(() => {
+        clashEl?.remove();
+        clashEl = null;
+        stageEl().classList.remove("clash-shake");
+      }, Math.max(clash.flashMs, clash.shakeMs)),
+    );
+  };
+}
+
 let camTurnKey = -1;
 let camDecisionKey = "";
 /** Called after each render: turn-start reset, route framing, overview before decisions. */
@@ -1219,6 +1360,7 @@ function syncCameraBeats(): void {
   let key = "";
   let beat: Beat = "decision";
   let pts: { x: number; y: number }[] | undefined;
+  let frame: FrameKind | null = null;
   if (human && humanRoutePreviewReady() && lastRoutePreview) {
     key = `route:${state.gameTurn}:${state.lastRoll?.total}`;
     beat = "route";
@@ -1229,13 +1371,20 @@ function syncCameraBeats(): void {
   } else if (human && state.phase === "await_post_land") {
     key = `buy:${state.gameTurn}`;
   } else if (humanDuelNeedsInput(state)) {
+    frame = "duel";
     key = `duel:${state.gameTurn}:${state.pendingDuel?.challengerStance}:${state.pendingDuel?.defenderStance}`;
   } else if (!auctionRoot.classList.contains("hidden")) {
+    frame = "auction";
     key = `auction:${state.gameTurn}`;
   }
   if (key === camDecisionKey) return;
   camDecisionKey = key;
-  if (key) runCameraBeat(beat, human, undefined, pts);
+  if (key && frame === "duel" && state.pendingDuel) {
+    // #379: frame both rockets; the human must choose, so settle once (#372).
+    frameEvent("duel", duelNodeIds(state, state.pendingDuel), true);
+  } else if (key && frame === "auction" && state.pendingAuction) {
+    frameEvent("auction", [state.pendingAuction.nodeId], true);
+  } else if (key) runCameraBeat(beat, human, undefined, pts);
 }
 
 function humanDuelNeedsInput(s: GameState): boolean {
@@ -1419,6 +1568,7 @@ function showDuelResultFooter(s: GameState): void {
 }
 
 function hideDuelResultSplash(): void {
+  endEventFx(); // clash + camera cleanup, board back to overview (#379)
   duelResultFooter.classList.add("hidden");
   setDuelSideActionsVisible(true);
   duelResultEl.classList.add("hidden");
@@ -1553,6 +1703,7 @@ function updateDuelModal(s: GameState | null): void {
 
   if (!s || s.phase !== "await_duel" || !s.pendingDuel) {
     if (!duelCeremonyOpen()) {
+      if (eventFramed === "duel") endEventFx();
       duelRoot.classList.add("hidden");
       duelRoot.setAttribute("aria-hidden", "true");
       if (!s?.lastDuelResult) document.body.classList.remove("handbook-open");
@@ -1670,8 +1821,10 @@ async function presentNewDuelResult(
   }
   state = after;
   render();
+  const clash = beginDuelClash(before, after);
   playDuelResultSound(after.lastDuelResult, after);
   await maybeShowDuelResult(after);
+  clash?.();
   if (tableIsAllAi(after)) {
     await sleep(700);
     hideDuelResultSplash();
@@ -1820,6 +1973,7 @@ function flushArrivalFx(): void {
 
 /** Enhanced toggle-off / New Game / restart: drop live and pending fx. */
 function clearAllFx(): void {
+  endEventFx();
   fxDeferred.cancel();
   deltaFx.clear();
 }
@@ -6135,24 +6289,28 @@ const deltaFx = createDeltaFx({
     return stageAvoidRects(rel, [".travel-dice"]);
   },
   anchorOf: (nodeId): FxAnchor | null => {
-    if (!lastProject) return null;
-    const node = lastProject.board.nodes[nodeId];
-    if (!node) return null;
-    const sr = boardStageEl.getBoundingClientRect();
-    const cr = canvas.getBoundingClientRect();
-    if (sr.width <= 0 || cr.width <= 0) return null;
-    const bp = lastProject.project(node.x, node.y);
-    const cam = enhancedBoard.camera();
-    const cp = cam ? boardToScreen(cam, bp.x, bp.y, canvas.width, canvas.height) : bp;
-    const css = cr.width / canvas.width;
-    return {
-      x: cr.left - sr.left + cp.x * css,
-      y: cr.top - sr.top + cp.y * (cr.height / canvas.height),
-      scale: css * (cam ? cam.zoom : 1),
-      rockets: 0,
-    };
+    const at = stagePointOf(nodeId);
+    return at ? { ...at, rockets: 0 } : null;
   },
 });
+/** Node centre in stage CSS px + drawn scale (camera zoom * canvas->CSS). */
+function stagePointOf(nodeId: string): { x: number; y: number; scale: number } | null {
+  if (!lastProject) return null;
+  const node = lastProject.board.nodes[nodeId];
+  if (!node) return null;
+  const sr = boardStageEl.getBoundingClientRect();
+  const cr = canvas.getBoundingClientRect();
+  if (sr.width <= 0 || cr.width <= 0) return null;
+  const bp = lastProject.project(node.x, node.y);
+  const cam = enhancedBoard.camera();
+  const cp = cam ? boardToScreen(cam, bp.x, bp.y, canvas.width, canvas.height) : bp;
+  const css = cr.width / canvas.width;
+  return {
+    x: cr.left - sr.left + cp.x * css,
+    y: cr.top - sr.top + cp.y * (cr.height / canvas.height),
+    scale: css * (cam ? cam.zoom : 1),
+  };
+}
 /** Chips/reactions options: rocket counts + colors read from `s` (no mutation). */
 function fxShowOpts(s: GameState, when: "depart" | "arrive") {
   return {
@@ -6178,6 +6336,7 @@ if (boardModeToggle) {
       travelDice.clear(); // dice vanish immediately
       clearAllFx(); // chips/reactions too, incl. pending (#374)
     }
+    eventFramed = null; // camera already reset by setMode (#379)
   });
 }
 
