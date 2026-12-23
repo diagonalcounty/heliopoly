@@ -323,3 +323,22 @@ test("Classic default parity: no spotlight overlays and Roll/End stay on screen"
     expect(bb.top + bb.height).toBeLessThanOrEqual(844);
   }
 });
+
+test("ambient/milestones (#376): none in Classic; Enhanced toggle-off clears; no horizontal overflow", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  await page.locator("#board-mode-toggle").check();
+  await page.waitForTimeout(300); // ambient loop running: still no overlays, no overflow
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(await overflow()).toBe(false);
+  for (const id of ["#btn-roll", "#btn-end"]) {
+    const bb = await boxOf(page, id);
+    expect(bb.top + bb.height).toBeLessThanOrEqual(844);
+  }
+  await page.locator("#board-mode-toggle").uncheck();
+  await expect(page.locator(".milestone-fx")).toHaveCount(0);
+  expect(await overflow()).toBe(false);
+});

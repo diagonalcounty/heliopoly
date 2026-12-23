@@ -8392,3 +8392,69 @@ html:not(.packaged-app) .support-strip-ios {
   /* Opacity-only fades; nothing moves. */
   .turn-banner { animation-duration: min(var(--turn-hold, 700ms), 400ms); }
 }
+
+/* Enhanced milestones (#376): Earth rotation flourish + win celebration. Presentation only;
+   every layer is pointer-events: none so the end screen and board buttons stay clickable. */
+.milestone-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+.milestone-fx *,
+.milestone-fx {
+  pointer-events: none;
+}
+.milestone-flourish {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  border: 3px solid var(--ms-color, #ffc857);
+  box-shadow: 0 0 18px var(--ms-color, #ffc857);
+  box-sizing: border-box;
+  transform: scale(calc(var(--ms-scale, 1) * 1));
+}
+.milestone-flourish.ms-motion {
+  animation: ms-flourish var(--ms-ms, 1100ms) ease-out both;
+}
+.milestone-flourish.ms-static {
+  opacity: 0.85;
+}
+@keyframes ms-flourish {
+  0% { transform: scale(calc(var(--ms-scale, 1) * 0.5)); opacity: 0.95; }
+  70% { opacity: 0.7; }
+  100% { transform: scale(calc(var(--ms-scale, 1) * 2.6)); opacity: 0; }
+}
+.milestone-celebrate {
+  position: absolute;
+  inset: 0;
+}
+.milestone-celebrate.ms-static {
+  box-shadow: inset 0 0 40px 6px var(--ms-color, #ffc857);
+  opacity: 0.55;
+}
+.milestone-celebrate .ms-particle {
+  position: absolute;
+  left: var(--ms-x, 50%);
+  top: -8px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  background: hsl(var(--ms-hue, 40) 90% 62%);
+  opacity: 0;
+  animation: ms-fall var(--ms-ms, 2400ms) ease-in var(--ms-delay, 0ms) both;
+}
+@keyframes ms-fall {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translate(var(--ms-dx, 0), 110vh) rotate(540deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .milestone-flourish.ms-motion,
+  .milestone-celebrate .ms-particle {
+    animation: none;
+  }
+}

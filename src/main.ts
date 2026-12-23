@@ -31,6 +31,18 @@ import { type Beat, planBeat } from "./journey/cameraBeats";
 import { extractBoardDeltas } from "./journey/boardDeltas";
 import { createDeltaFx, fxPlan, type FxAnchor } from "./journey/deltaFx";
 import { createFxDeferrer } from "./journey/fxLifecycle";
+import { createAmbientLoop, ringDriftOffset, sunShimmer } from "./journey/ambientLoop";
+import { createMilestoneFx } from "./journey/milestoneFx";
+import {
+  EARTH_NODE_ID,
+  JOURNEY_CUE_HAPTIC,
+  celebrationPlan,
+  completedRotation,
+  deltaCues,
+  flourishPlan,
+  type JourneyCueName,
+} from "./journey/milestones";
+import type { BoardDeltas } from "./journey/boardDeltas";
 import {
   type FrameKind,
   planClash,
@@ -437,6 +449,8 @@ function loadRingOpacityScale(): number {
 }
 
 let ringOpacityScale = loadRingOpacityScale();
+/** Enhanced ambient clock (ms, accumulated while the loop runs; frozen when paused) (#376). */
+let ambientT = 0;
 
 function saveRingOpacityScale(scale: number): void {
   ringOpacityScale = Math.min(1, Math.max(0, scale));
@@ -1231,7 +1245,10 @@ function runCameraBeat(
     focus,
     routePoints,
   });
-  if (plan.target) enhancedBoard.moveCamera(plan.target, plan.durationMs);
+  if (plan.target) {
+    enhancedBoard.moveCamera(plan.target, plan.durationMs);
+    if (activePlayerIsHuman && plan.durationMs > 0) journeyCue("whoosh"); // #376
+  }
   return plan;
 }
 
@@ -1906,6 +1923,13 @@ function showEndScreen(s: GameState): void {
   } else if (winner) {
     cue("gameWin");
   }
+  // Enhanced (#376): board-wide celebration beside the end screen; never awaited.
+  if (winner && enhancedBoard.enabled()) {
+    milestoneFx.celebrate(
+      celebrationPlan(animMs, prefersReducedMotion(), animSpeed === "instant"),
+      winner.color,
+    );
+  }
   const kicker = document.querySelector(".end-kicker") as HTMLElement | null;
   if (kicker) {
     kicker.textContent = winner
@@ -1990,6 +2014,7 @@ function clearAllFx(): void {
   endEventFx();
   fxDeferred.cancel();
   deltaFx.clear();
+  milestoneFx.clear(); // #376
 }
 
 async function applyActionAnimated(
@@ -2006,14 +2031,19 @@ async function applyActionAnimated(
   // Instant-held ones are dropped here.
   deltaFx.actionStart();
   const fx = enhancedBoard.enabled() ? extractBoardDeltas(before, after) : null;
-  if (fx) deltaFx.show(fx, fxShowOpts(before, "depart"));
+  if (fx) {
+    deltaFx.show(fx, fxShowOpts(before, "depart"));
+    cueDeltas(fx, "depart", before);
+  }
 
   if (action.type === "roll") cue("diceRoll", "tap");
   // Enhanced (#378): human travel roll tumbles two dice on the board stage.
   // Not awaited: the dice never delay the roll or the move.
   if (action.type === "roll") {
     if (enhancedBoard.enabled() && actor.agent === "human" && after.lastRoll) {
-      void travelDice.show(after.lastRoll);
+      void travelDice.show(after.lastRoll).then(() => {
+        if (travelDice.active()) journeyCue("diceSettle"); // #376: skipped if cleared early
+      });
     }
   }
   if (action.type === "move") travelDice.settleNow(); // settled before first hop
@@ -2049,7 +2079,11 @@ async function applyActionAnimated(
   if (fx && enhancedBoard.enabled()) {
     // A blocking clerk / duel card would hide these: defer until it dismisses.
     const snap = after;
-    showArrivalFx(before, snap, () => deltaFx.show(fx, fxShowOpts(snap, "arrive")));
+    showArrivalFx(before, snap, () => {
+      deltaFx.show(fx, fxShowOpts(snap, "arrive"));
+      cueDeltas(fx, "arrive", snap);
+      playRotationFlourish(before, snap);
+    });
   }
 
   // Animate duel dice when human just rolled in a duel
@@ -2080,7 +2114,10 @@ async function applyActionAnimated(
   if (enhancedBoard.enabled() && after !== afterAction) {
     const dfx = extractBoardDeltas(afterAction, after);
     const snap = after;
-    showArrivalFx(before, snap, () => deltaFx.show(dfx, fxShowOpts(snap, "arrive")));
+    showArrivalFx(before, snap, () => {
+      deltaFx.show(dfx, fxShowOpts(snap, "arrive"));
+      cueDeltas(dfx, "arrive", snap);
+    });
   }
   after = await presentNewDuelResult(before, after);
   after = await presentAnnouncementIfAny(after);
@@ -2288,7 +2325,10 @@ async function act(action: PlayerAction): Promise<void> {
       if (enhancedBoard.enabled()) {
         const dfx = extractBoardDeltas(before, after);
         const snap = after;
-        showArrivalFx(before, snap, () => deltaFx.show(dfx, fxShowOpts(snap, "arrive")));
+        showArrivalFx(before, snap, () => {
+      deltaFx.show(dfx, fxShowOpts(snap, "arrive"));
+      cueDeltas(dfx, "arrive", snap);
+    });
       }
       after = await presentNewDuelResult(before, after);
       // A clerk card queued behind the duel result flushes on its own dismiss.
@@ -5387,6 +5427,7 @@ function resizeLog(): void {
 
 function render(): void {
   drawBoard();
+  ambientLoop.sync();
   renderSide();
   resizeLog();
   updateDuelModal(state);
@@ -5885,6 +5926,9 @@ function drawBoardScene(w: number, h: number): void {
   const ringPx = board.rings.map((rNorm) => rNorm * scale);
   const ringMul = ringOpacityScale;
   const legacyA = ringPaintAlpha(RING_LEGACY_BLUE_ALPHA, ringMul);
+  // Enhanced ambient (#376): very slow dash drift scaled by Rings; null in Classic.
+  const amb = ambientActive() ? ambientT : null;
+  ctx.lineDashOffset = amb === null ? 0 : -ringDriftOffset(amb, ringMul);
   if (legacyA > 0) {
     for (const r of ringPx) {
       strokeDashedRing(ctx, cx, cy, r, [110, 180, 255], legacyA, 1.5);
@@ -5921,17 +5965,21 @@ function drawBoardScene(w: number, h: number): void {
       1.75,
     );
   }
+  ctx.lineDashOffset = 0;
 
   // sun
   const sunR = Math.max(18, 28 * (scale / 900));
-  const grd = ctx.createRadialGradient(cx, cy, 3, cx, cy, sunR * 1.6);
+  const shimmer = amb === null ? null : sunShimmer(amb);
+  const grd = ctx.createRadialGradient(cx, cy, 3, cx, cy, sunR * 1.6 * (shimmer?.radius ?? 1));
   grd.addColorStop(0, "#fff8d0");
   grd.addColorStop(0.35, "#ffc857");
   grd.addColorStop(1, "rgba(255,140,40,0)");
   ctx.fillStyle = grd;
   ctx.beginPath();
-  ctx.arc(cx, cy, sunR * 1.6, 0, Math.PI * 2);
+  ctx.arc(cx, cy, sunR * 1.6 * (shimmer?.radius ?? 1), 0, Math.PI * 2);
+  if (shimmer) ctx.globalAlpha = Math.min(1, shimmer.alpha);
   ctx.fill();
+  ctx.globalAlpha = 1;
 
   const nodes = nodeList(board);
   const px = (n: { x: number; y: number }) => project(n.x, n.y).x;
@@ -6238,6 +6286,80 @@ const enhancedBoard = createEnhancedBoard({
   animMs,
 });
 
+// —— Enhanced ambient life, Journey cues, milestones (#376). ——
+function ambientActive(): boolean {
+  return enhancedBoard.enabled() && !prefersReducedMotion();
+}
+function boardOnScreen(): boolean {
+  return (
+    enhancedBoard.enabled() &&
+    homeRoot.classList.contains("hidden") &&
+    arcadeRoot.classList.contains("hidden") &&
+    labRoot.classList.contains("hidden") &&
+    canvas.getClientRects().length > 0
+  );
+}
+const AMBIENT_FRAME_MS = 33; // ~30 fps is plenty for a slow shimmer
+let ambientLast = 0;
+const ambientLoop = createAmbientLoop({
+  raf: (cb) => requestAnimationFrame(cb),
+  caf: (h) => cancelAnimationFrame(h),
+  tabHidden: () => document.visibilityState === "hidden",
+  boardVisible: boardOnScreen,
+  reducedMotion: prefersReducedMotion,
+  onFrame: (t) => {
+    const dt = ambientLast ? Math.min(100, Math.max(0, t - ambientLast)) : 0;
+    if (ambientLast && dt < AMBIENT_FRAME_MS) return; // too soon: keep the last stamp
+    ambientLast = t;
+    ambientT += dt;
+    drawBoard();
+  },
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") ambientLast = 0; // no dt spike on resume
+  ambientLoop.sync();
+});
+{
+  const obs = new MutationObserver(() => ambientLoop.sync());
+  for (const el of [homeRoot, arcadeRoot, labRoot]) {
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+  }
+  try {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    mq.addEventListener("change", () => {
+      ambientLoop.sync();
+      milestoneFx.clear();
+      drawBoard();
+    });
+  } catch {
+    /* no matchMedia */
+  }
+}
+
+/** Enhanced-only synthesized cue + its haptic; sound/haptic toggles gate inside cue(). */
+function journeyCue(name: JourneyCueName): void {
+  if (!enhancedBoard.enabled()) return;
+  cue(name, JOURNEY_CUE_HAPTIC[name]);
+}
+function cueDeltas(d: BoardDeltas, when: "depart" | "arrive", s: GameState): void {
+  if (!enhancedBoard.enabled()) return;
+  const human = s.players.find((p) => p.agent === "human")?.id ?? null;
+  for (const c of deltaCues(d, when, human)) journeyCue(c);
+}
+/** Rotation (full loop home): chime + Earth flourish. Called at the arrival beat. */
+function playRotationFlourish(before: GameState, after: GameState): void {
+  if (!enhancedBoard.enabled()) return;
+  const rot = completedRotation(before, after);
+  if (!rot) return;
+  const color = after.players.find((p) => p.id === rot.playerId)?.color ?? "#ffc857";
+  journeyCue("rotationChime");
+  milestoneFx.flourish(
+    EARTH_NODE_ID,
+    flourishPlan(animMs, prefersReducedMotion(), animSpeed === "instant"),
+    color,
+  );
+}
+
 // —— Enhanced travel dice (#378): reuse duel die art/animation on the stage. ——
 const boardStageEl = document.getElementById("board-stage") as HTMLElement;
 /** Stage-relative rects overlays must keep clear of (controls, telemetry, toggle). */
@@ -6349,6 +6471,7 @@ function stagePointOf(nodeId: string): { x: number; y: number; scale: number } |
     scale: css * (cam ? cam.zoom : 1),
   };
 }
+const milestoneFx = createMilestoneFx({ stage: boardStageEl, anchorOf: stagePointOf });
 /** Chips/reactions options: rocket counts + colors read from `s` (no mutation). */
 function fxShowOpts(s: GameState, when: "depart" | "arrive") {
   return {
@@ -6478,6 +6601,7 @@ if (boardModeToggle) {
       travelDice.clear(); // dice vanish immediately
       clearAllFx(); // chips/reactions too, incl. pending (#374)
     }
+    ambientLoop.sync(); // #376: start/stop with Enhanced
     syncTurnSpotlight(); // enable: spotlight + banner; disable: already cleared (#375)
     eventFramed = null; // camera already reset by setMode (#379)
   });
