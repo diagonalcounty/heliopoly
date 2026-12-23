@@ -367,5 +367,34 @@ test("win celebration (#376): CSS puts it above #end-root, click-through", async
   expect(r.pointer).toBe("none");
   expect(r.z).toBeGreaterThan(r.endZ);
   expect(r.z).toBeGreaterThan(1100);
+
+  // Phone (390x844) and iPad portrait (820x1180): #160 raises #end-root to
+  // z-index 2000 !important, so the win overlay must still be strictly above it.
+  for (const vp of [
+    { width: 390, height: 844 },
+    { width: 820, height: 1180 },
+  ]) {
+    await page.setViewportSize(vp);
+    const m = await page.evaluate(() => {
+      // The #160 rule only applies to #end-root:not(.hidden); measure it as shown.
+      const endRoot = document.getElementById("end-root")!;
+      const wasHidden = endRoot.classList.contains("hidden");
+      endRoot.classList.remove("hidden");
+      const el = document.createElement("div");
+      el.className = "milestone-fx milestone-fx-win";
+      document.body.appendChild(el);
+      const out = {
+        winZ: Number(getComputedStyle(el).zIndex),
+        endZ: Number(getComputedStyle(document.getElementById("end-root")!).zIndex),
+        pointer: getComputedStyle(el).pointerEvents,
+      };
+      el.remove();
+      if (wasHidden) endRoot.classList.add("hidden");
+      return out;
+    });
+    expect(m.endZ, "end-root z at " + vp.width + "x" + vp.height).toBeGreaterThanOrEqual(1100);
+    expect(m.winZ, "win z > end z at " + vp.width + "x" + vp.height).toBeGreaterThan(m.endZ);
+    expect(m.pointer).toBe("none");
+  }
   await expect(page.locator(".milestone-fx")).toHaveCount(0);
 });

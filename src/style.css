@@ -8404,7 +8404,9 @@ html:not(.packaged-app) .support-strip-ios {
 }
 .milestone-fx-win {
   position: fixed;
-  z-index: 1101; /* above #end-root (1100); clicks pass through */
+  /* above #end-root on every viewport: 1100 on desktop, 2000 !important on
+     phone / iPad portrait (#160 full-bleed sheets, max-width 900px or portrait <=1180px) */
+  z-index: 2001;
 }
 .milestone-fx *,
 .milestone-fx {
