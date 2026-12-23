@@ -17,6 +17,7 @@ import {
   type BoardReaction,
   chipText,
 } from "./boardDeltas";
+import { createFxLedger } from "./fxLifecycle";
 
 const MARGIN = 4;
 const GAP = 6;
@@ -161,8 +162,10 @@ export interface DeltaFx {
   show(d: BoardDeltas, o: ShowOpts): void;
   /** Re-anchor live items to the current camera / layout. */
   reposition(): void;
-  /** Remove everything immediately (mode off, new action, new game). */
+  /** Remove everything immediately (mode off, new game, restart). */
   clear(): void;
+  /** New action starts: drop only Instant-held chips; timed ones finish their TTL. */
+  actionStart(): void;
   active(): boolean;
 }
 
@@ -170,6 +173,7 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
   let root: HTMLElement | null = null;
   let items: Item[] = [];
   let gen = 0;
+  const ledger = createFxLedger<Item>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
   function ensureRoot(): HTMLElement {
@@ -225,6 +229,18 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
     root?.remove();
     root = null;
     items = [];
+    ledger.reset();
+  }
+
+  function actionStart(): void {
+    const drop = ledger.actionStart();
+    if (!drop.length) return;
+    for (const it of drop) it.el.remove();
+    items = items.filter((x) => !drop.includes(x));
+    if (items.length === 0) {
+      root?.remove();
+      root = null;
+    } else layout();
   }
 
   function addBox(
@@ -244,7 +260,9 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
     decorate(el, plan);
     const w = el.offsetWidth || 72;
     const h = el.offsetHeight || 24;
-    items.push({ type: "box", el, nodeId, rockets, w, h });
+    const it: Item = { type: "box", el, nodeId, rockets, w, h };
+    items.push(it);
+    ledger.add(it, plan.lifeMs <= 0);
     return el;
   }
 
@@ -263,7 +281,9 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
     if (delayMs > 0) el.style.setProperty("--fx-delay", `${delayMs}ms`);
     ensureRoot().appendChild(el);
     decorate(el, plan);
-    items.push({ type: "ring", el, nodeId, rockets, d });
+    const it: Item = { type: "ring", el, nodeId, rockets, d };
+    items.push(it);
+    ledger.add(it, plan.lifeMs <= 0);
   }
 
   function decorate(el: HTMLElement, plan: FxPlan): void {
@@ -334,6 +354,7 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
         timers.delete(t);
         if (gen !== my) return;
         for (const it of mine) it.el.remove();
+        ledger.expire(mine);
         items = items.filter((x) => !mine.includes(x));
         if (items.length === 0) {
           root?.remove();
@@ -352,6 +373,7 @@ export function createDeltaFx(deps: DeltaFxDeps): DeltaFx {
       if (items.length) layout();
     },
     clear,
+    actionStart,
     active: () => items.length > 0,
   };
 }

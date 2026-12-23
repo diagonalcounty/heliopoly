@@ -3,6 +3,7 @@
  * Run: npx tsx src/journey/deltaFx.test.ts
  */
 import { fxPlan, placeFx, FX_LIFE_BASE_MS } from "./deltaFx";
+import { createFxDeferrer, createFxLedger } from "./fxLifecycle";
 import { insideRect, rectsIntersect, rocketBox, type Rect } from "./travelDice";
 
 function ok(cond: unknown, msg: string): void {
@@ -85,3 +86,37 @@ ok(n > 1000, "placement sweep ran");
 }
 
 console.log("deltaFx tests passed");
+
+// Lifecycle: timed effects survive the next action; Instant-held ones do not;
+// everything clears on toggle-off / New Game.
+{
+  const l = createFxLedger<string>();
+  l.add("timedA", false);
+  l.add("heldA", true);
+  l.add("timedB", false);
+  const dropped = l.actionStart();
+  ok(dropped.join() === "heldA", "action start drops only Instant-held");
+  ok(l.keys().join() === "timedA,timedB", "timed effects survive next action");
+  l.expire(["timedA"]);
+  ok(l.keys().join() === "timedB", "timed effect leaves on its own TTL");
+  l.add("heldB", true);
+  const all = l.reset();
+  ok(all.length === 2 && l.keys().length === 0, "toggle-off / New Game clears all");
+  ok(l.actionStart().length === 0, "nothing left after reset");
+}
+
+// Deferred card effects: fire on dismiss; cancelled cleanly on toggle-off / reset.
+{
+  const d = createFxDeferrer();
+  const log: string[] = [];
+  d.defer(() => log.push("strike"));
+  d.defer(() => log.push("depot"));
+  ok(d.pending() === 2 && log.length === 0, "nothing plays under the card");
+  ok(d.flush() === 2 && log.join() === "strike,depot", "fire in order on dismiss");
+  ok(d.pending() === 0 && d.flush() === 0, "flush is one-shot");
+  d.defer(() => log.push("late"));
+  d.cancel();
+  ok(d.pending() === 0 && d.flush() === 0 && !log.includes("late"), "cancel discards pending");
+}
+
+console.log("deltaFx lifecycle tests passed");

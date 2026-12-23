@@ -17,6 +17,7 @@ import { createTravelDice, dicePlan, type Rect } from "./journey/travelDice";
 import { type Beat, planBeat } from "./journey/cameraBeats";
 import { extractBoardDeltas } from "./journey/boardDeltas";
 import { createDeltaFx, fxPlan, type FxAnchor } from "./journey/deltaFx";
+import { createFxDeferrer } from "./journey/fxLifecycle";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -994,6 +995,7 @@ async function presentAnnouncementIfAny(s: GameState): Promise<GameState> {
       await waitForAnnouncementDismiss();
     }
   }
+  flushArrivalFx(); // card gone: now the player can see the chips (#374)
   return state ?? s;
 }
 
@@ -1800,6 +1802,28 @@ function hideEndScreen(): void {
   endRoot.setAttribute("aria-hidden", "true");
 }
 
+/** Show arrival fx now, or queue them if a blocking card is about to open. */
+function showArrivalFx(before: GameState, after: GameState, fire: () => void): void {
+  const cardOpens =
+    !!after.pendingAnnouncement || isFreshDuelResult(before, after);
+  if (cardOpens) {
+    fxDeferred.defer(() => {
+      if (enhancedBoard.enabled()) fire();
+    });
+  } else fire();
+}
+
+/** Blocking card dismissed (or none opened): play any queued arrival fx. */
+function flushArrivalFx(): void {
+  fxDeferred.flush();
+}
+
+/** Enhanced toggle-off / New Game / restart: drop live and pending fx. */
+function clearAllFx(): void {
+  fxDeferred.cancel();
+  deltaFx.clear();
+}
+
 async function applyActionAnimated(
   before: GameState,
   action: PlayerAction,
@@ -1810,7 +1834,9 @@ async function applyActionAnimated(
 
   // Enhanced (#374): signed chips + space reactions from the state diff.
   // Fire-and-forget overlay; never awaited, never touches state.
-  deltaFx.clear();
+  // Timed arrival effects from earlier actions finish their own TTL; only
+  // Instant-held ones are dropped here.
+  deltaFx.actionStart();
   const fx = enhancedBoard.enabled() ? extractBoardDeltas(before, after) : null;
   if (fx) deltaFx.show(fx, fxShowOpts(before, "depart"));
 
@@ -1852,7 +1878,11 @@ async function applyActionAnimated(
     }
   }
   if (action.type === "move" || action.type === "end_turn") travelDice.clear();
-  if (fx && enhancedBoard.enabled()) deltaFx.show(fx, fxShowOpts(after, "arrive"));
+  if (fx && enhancedBoard.enabled()) {
+    // A blocking clerk / duel card would hide these: defer until it dismisses.
+    const snap = after;
+    showArrivalFx(before, snap, () => deltaFx.show(fx, fxShowOpts(snap, "arrive")));
+  }
 
   // Animate duel dice when human just rolled in a duel
   if (
@@ -1880,10 +1910,13 @@ async function applyActionAnimated(
   after = resolveDuelAiFully(after);
   // Enhanced (#374): duel knockback rent happens in the auto-resolve step.
   if (enhancedBoard.enabled() && after !== afterAction) {
-    deltaFx.show(extractBoardDeltas(afterAction, after), fxShowOpts(after, "arrive"));
+    const dfx = extractBoardDeltas(afterAction, after);
+    const snap = after;
+    showArrivalFx(before, snap, () => deltaFx.show(dfx, fxShowOpts(snap, "arrive")));
   }
   after = await presentNewDuelResult(before, after);
   after = await presentAnnouncementIfAny(after);
+  flushArrivalFx();
   return after;
 }
 
@@ -1950,7 +1983,7 @@ async function runAiUntilHumanOrEnd(s: GameState): Promise<GameState> {
 }
 
 async function commitState(next: GameState): Promise<void> {
-  deltaFx.clear(); // new game / restart: drop any live chips (#374)
+  clearAllFx(); // new game / restart: drop live + pending chips (#374)
   hideWelcomeCard();
   state = next;
   setSetupCollapsed(true);
@@ -2074,7 +2107,17 @@ async function act(action: PlayerAction): Promise<void> {
         setDie(d2, r.defenderRoll.d2);
       }
 
+      // Enhanced (#374): one diff for the whole human duel step (knockback
+      // rent, fuel, eliminations), incl. the AI auto-resolve; not emitted twice.
+      deltaFx.actionStart();
+      if (enhancedBoard.enabled()) {
+        const dfx = extractBoardDeltas(before, after);
+        const snap = after;
+        showArrivalFx(before, snap, () => deltaFx.show(dfx, fxShowOpts(snap, "arrive")));
+      }
       after = await presentNewDuelResult(before, after);
+      // A clerk card queued behind the duel result flushes on its own dismiss.
+      if (!after.pendingAnnouncement) flushArrivalFx();
       state = after;
       render();
       if (
@@ -4894,7 +4937,7 @@ btnSelf.addEventListener("click", () => {
   hideWelcomeCard();
   includeHuman.checked = false;
   visualNode = {};
-  deltaFx.clear();
+  clearAllFx();
   let s = createGame({
     playerCount: Number(playerCountInput.value) || 4,
     humanSeat: false,
@@ -6076,6 +6119,7 @@ const travelDice = createTravelDice({
   },
 });
 // —— Enhanced delta chips + space reactions (#374). ——
+const fxDeferred = createFxDeferrer();
 const deltaFx = createDeltaFx({
   stage: boardStageEl,
   fmtMoney: formatMoney,
@@ -6132,7 +6176,7 @@ if (boardModeToggle) {
     enhancedBoard.setMode(boardModeToggle.checked ? "enhanced" : "classic");
     if (!enhancedBoard.enabled()) {
       travelDice.clear(); // dice vanish immediately
-      deltaFx.clear(); // chips/reactions too (#374)
+      clearAllFx(); // chips/reactions too, incl. pending (#374)
     }
   });
 }

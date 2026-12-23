@@ -17,6 +17,7 @@ import {
   type BoardDeltaChip,
   type DeltaKind,
 } from "./boardDeltas";
+import { stepBackAlong } from "../core/path";
 
 function ok(cond: unknown, msg: string): void {
   if (!cond) throw new Error(msg);
@@ -261,6 +262,42 @@ const fmt = (n: number) => `\u234D${n}`;
   }
   ok(moves > 100, "fuzz made moves");
   ok(kinds.has("leave_burn") && kinds.has("earth_land") && kinds.has("rent_paid"), `fuzz kinds ${[...kinds]}`);
+}
+
+// —— human duel step: before -> (duel_roll + resolveDuelAiFully) emits knockback rent both ways
+{
+  let found = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = createGame({ playerCount: 3, humanSeat: false, seed, shuffleSeats: false });
+    const D = "mars";
+    const B = stepBackAlong(s.board, D)!;
+    s.players[0]!.position = D;
+    s.players[1]!.position = D;
+    s.players[2]!.position = "earth";
+    s.owners[B] = s.players[2]!.id; // rent on the knockback space goes to p2
+    s.currentPlayerIndex = 0;
+    s.phase = "await_duel";
+    s.pendingDuel = {
+      nodeId: D,
+      challengerId: "p0",
+      defenderId: "p1",
+      challengerStance: "low",
+      defenderStance: "low",
+      challengerRoll: null,
+      defenderRoll: null,
+    };
+    const done = resolveDuelAiFully(applyAction(s, { type: "duel_roll" }));
+    const { chips } = extractBoardDeltas(s, done);
+    const paid = chips.filter((c) => c.kind === "rent_paid");
+    const got = chips.filter((c) => c.kind === "rent_received");
+    if (!paid.length) continue; // that seed had no knockback rent
+    found++;
+    ok(paid.length === 1 && got.length === 1, "one paid + one received chip (no double emit)");
+    ok(paid[0]!.nodeId === B && got[0]!.nodeId === B, "rent chips on the knockback space");
+    ok(paid[0]!.amount < 0 && got[0]!.amount === -paid[0]!.amount, "rent amounts mirror");
+    ok(got[0]!.playerId === "p2", "owner receives");
+  }
+  ok(found > 0, "duel knockback rent case verified");
 }
 
 console.log("boardDeltas tests passed");
