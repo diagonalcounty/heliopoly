@@ -3000,6 +3000,15 @@ function flyMorphToBar(keys: string[]): void {
 
 const BOTEVO_UPGRADE_MS = 520;
 let botEvoUpgradeTimer: number | null = null;
+/** True while the falling cell should wear the upgrade highlight (#363). */
+let botEvoUpgradeFalling = false;
+
+function clearBotEvoFallingUpgrade(): void {
+  botEvoUpgradeFalling = false;
+  botEvoGridEl
+    .querySelectorAll(".botevo-cell.is-upgraded")
+    .forEach((el) => el.classList.remove("is-upgraded"));
+}
 
 function botEvoReducedMotion(): boolean {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -3010,8 +3019,12 @@ function botEvoReducedMotion(): boolean {
  * then a pulse up to the battery bar. Purely visual, ~520 ms, never blocks
  * input or gravity. Reduced motion: static highlight only.
  */
-function playBotEvoUpgradeFx(keys: string[], slots: number[]): void {
-  if (!slots.length) return;
+function playBotEvoUpgradeFx(
+  keys: string[],
+  slots: number[],
+  fallingUpgraded = false,
+): void {
+  if (!slots.length && !fallingUpgraded) return;
   const slotEls = Array.from(
     botEvoQueueEl.querySelectorAll<HTMLElement>(".botevo-queue-egg"),
   );
@@ -3019,6 +3032,13 @@ function playBotEvoUpgradeFx(keys: string[], slots: number[]): void {
     .map((i) => slotEls[i])
     .filter((el): el is HTMLElement => !!el);
   for (const el of targets) el.classList.add("is-upgraded");
+  const fallingEl = fallingUpgraded
+    ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
+    : null;
+  if (fallingEl) {
+    botEvoUpgradeFalling = true;
+    fallingEl.classList.add("is-upgraded");
+  }
   cue("botUpgrade");
   if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
   botEvoUpgradeTimer = window.setTimeout(() => {
@@ -3026,6 +3046,7 @@ function playBotEvoUpgradeFx(keys: string[], slots: number[]): void {
     botEvoQueueEl
       .querySelectorAll(".is-upgraded")
       .forEach((el) => el.classList.remove("is-upgraded"));
+    clearBotEvoFallingUpgrade();
     document.querySelectorAll(".botevo-spark").forEach((el) => el.remove());
   }, BOTEVO_UPGRADE_MS + 80);
   if (botEvoReducedMotion()) return;
@@ -3044,7 +3065,8 @@ function playBotEvoUpgradeFx(keys: string[], slots: number[]): void {
   if (!src) return;
   const bar = botEvoBarEl.getBoundingClientRect();
   const half = BOTEVO_UPGRADE_MS / 2;
-  for (const t of targets) {
+  const sparkTargets = fallingEl ? [...targets, fallingEl] : targets;
+  for (const t of sparkTargets) {
     const r = t.getBoundingClientRect();
     const tx = r.left + r.width / 2;
     const ty = r.top + r.height / 2;
@@ -3165,7 +3187,11 @@ function afterBotEvoLand(): void {
     );
     cue("botEvolve", "claim");
     flyMorphToBar(botEvoState.justMorphed);
-    playBotEvoUpgradeFx(botEvoState.justMorphed, clearSlots);
+    playBotEvoUpgradeFx(
+      botEvoState.justMorphed,
+      clearSlots,
+      botEvoState.justUpgradedFalling,
+    );
     clearBotEvoMorphTimer();
     botEvoMorphTimer = window.setTimeout(() => finishBotEvoMorph(), BOTEVO_MORPH_MS);
   } else {
@@ -3365,6 +3391,7 @@ function renderBotEvo(): void {
       const morphing = morph.has(`${r},${c}`);
       if (live.has(`${r},${c}`)) btn.classList.add("is-live");
       if (falling) btn.classList.add("is-falling");
+      if (falling && botEvoUpgradeFalling) btn.classList.add("is-upgraded");
       if (morphing) btn.classList.add("is-morph");
       if (newLand.has(`${r},${c}`)) btn.classList.add("is-land");
       if (landed) {

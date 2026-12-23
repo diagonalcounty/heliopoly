@@ -7919,6 +7919,11 @@ html:not(.packaged-app) .support-strip-ios {
   border-radius: 10px;
 }
 
+.botevo-cell.is-falling.is-upgraded {
+  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+  border-radius: 10px;
+}
+
 .botevo-fly.is-recycle.is-upgrading {
   box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
 }

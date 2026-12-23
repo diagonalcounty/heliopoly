@@ -171,6 +171,11 @@ export interface BotState {
    * land (#363). Transient FX hint; not saved.
    */
   justUpgraded: number[];
+  /**
+   * True when the bot that became the falling piece this land was itself
+   * upgraded by the clear (pre-shift queue[0]; #363). Transient; not saved.
+   */
+  justUpgradedFalling: boolean;
 }
 
 /**
@@ -314,6 +319,7 @@ function cloneState(state: BotState): BotState {
     recycleSharp: state.recycleSharp.slice(),
     justRecycled: state.justRecycled.map((r) => ({ ...r })),
     justUpgraded: state.justUpgraded.slice(),
+    justUpgradedFalling: state.justUpgradedFalling,
   };
 }
 
@@ -398,6 +404,7 @@ export function startBotEvo(seed?: number): BotState {
     pendingPromotions: 0,
     pendingWiden: false,
     justUpgraded: [],
+    justUpgradedFalling: false,
   };
   startFall(state);
   return state;
@@ -972,6 +979,7 @@ function landFalling(state: BotState): void {
   state.pendingPromotions = 0;
   state.pendingWiden = false;
   state.justUpgraded = [];
+  state.justUpgradedFalling = false;
   const clearUpgrades = resolveMorphs(state);
   const promotions = state.pendingPromotions;
   const widen = state.pendingWiden;
@@ -980,6 +988,7 @@ function landFalling(state: BotState): void {
   spawnNext(state);
   // Queue shifted by one: queue[0] is now the falling bot, which already
   // carries its upgrade; remaining indices move up one slot.
+  state.justUpgradedFalling = clearUpgrades.has(0);
   state.justUpgraded = [...clearUpgrades]
     .map((i) => i - 1)
     .filter((i) => i >= 0)
@@ -1226,6 +1235,7 @@ function parseState(value: unknown): BotState | null {
     pendingPromotions: raw.pendingPromotions,
     pendingWiden: raw.pendingWiden,
     justUpgraded: [],
+    justUpgradedFalling: false,
   };
 }
 

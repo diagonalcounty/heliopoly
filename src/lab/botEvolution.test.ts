@@ -854,7 +854,25 @@ const I6: PieceId[] = ["i", "i", "i", "i", "i", "i"];
     const ch = upgradedIndices(s, after);
     assert(ch.length === 1 && ch[0]! <= 2, `normal clear upgrades 1 bot in the next 3 (seed ${seed})`);
     assert(after.justUpgraded.length === (ch[0] === 0 ? 0 : 1), "justUpgraded lists queued upgrades (index 0 is now falling)");
+    assert(after.justUpgradedFalling === (ch[0] === 0), `justUpgradedFalling iff pre-shift queue[0] upgraded (seed ${seed})`);
   }
+}
+{
+  // justUpgradedFalling must hit both branches across seeds; no-clear lands stay false
+  let hit = 0;
+  let miss = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    let s = startBotEvoAt(3, seed);
+    s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice(), current: "plus" };
+    s.grid[BOT_ROWS - 1]![0] = "plus";
+    s.grid[BOT_ROWS - 1]![1] = "plus";
+    const after = hardDrop(aimColumn(s, 2));
+    if (after.justUpgradedFalling) hit++;
+    else miss++;
+  }
+  assert(hit > 0 && miss > 0, "justUpgradedFalling is true for some clears and false for others");
+  const plain = hardDrop(aimColumn(startBotEvoAt(3, 1), 0));
+  assert(plain.justUpgradedFalling === false, "no clear -> justUpgradedFalling false");
 }
 function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before: BotState; after: BotState } {
   let s = startBotEvoAt(n, seed);
