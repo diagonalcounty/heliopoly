@@ -7942,9 +7942,9 @@ html:not(.packaged-app) .support-strip-ios {
   .botevo-arm.is-growing {
     transform-box: view-box;
     pointer-events: none;
-    animation-duration: 400ms;
+    animation-duration: 800ms;
     animation-delay: 200ms; /* spark reaches the slot at ~260 ms */
-    animation-timing-function: ease-out;
+    animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); /* S-curve */
     animation-fill-mode: both;
   }
   .botevo-arm.is-growing[data-dir="N"],
@@ -7955,10 +7955,15 @@ html:not(.packaged-app) .support-strip-ios {
   .botevo-arm.is-growing[data-dir="W"] {
     animation-name: botevo-arm-grow-x;
   }
-  /* Recycled fly: grow while in flight (fly is ~320 ms). */
+  /* Recycled fly: grow within the ~280 ms flight, same S-curve. */
   .botevo-fly .botevo-arm.is-growing {
     animation-delay: 0ms;
-    animation-duration: 320ms;
+    animation-duration: 280ms;
+  }
+  /* Ring re-applied after a mid-grow re-render: don't replay the pop. */
+  .botevo-queue-egg.is-upgraded.is-resumed,
+  .botevo-cell.is-falling.is-upgraded-restored {
+    animation: none;
   }
 }
 
@@ -7974,14 +7979,10 @@ html:not(.packaged-app) .support-strip-ios {
 
 @keyframes botevo-arm-grow-y {
   0% { transform: scaleY(0); }
-  60% { transform: scaleY(1.18); }
-  80% { transform: scaleY(0.96); }
   100% { transform: scaleY(1); }
 }
 
 @keyframes botevo-arm-grow-x {
   0% { transform: scaleX(0); }
-  60% { transform: scaleX(1.18); }
-  80% { transform: scaleX(0.96); }
   100% { transform: scaleX(1); }
 }
