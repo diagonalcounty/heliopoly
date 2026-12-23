@@ -943,6 +943,7 @@ body.home-open {
   box-shadow: 0 0 7px rgba(140, 160, 190, 0.4);
 }
 
+.botevo-fly.is-recycle > .botevo-sprite,
 .botevo-fly.is-recycle img {
   display: block;
   width: 100%;
@@ -7932,8 +7933,32 @@ html:not(.packaged-app) .support-strip-ios {
   .botevo-queue-egg.is-upgraded {
     animation: botevo-upgrade-pop 520ms ease-out;
   }
-  .botevo-fly.is-recycle.is-upgrading img {
+  .botevo-fly.is-recycle.is-upgrading > .botevo-sprite {
     animation: botevo-upgrade-pop 280ms ease-out;
+  }
+
+  /* New connector sprouts from the body edge (#365). Origin is set inline
+     per arm in viewBox units, so transform-box must be view-box. */
+  .botevo-arm.is-growing {
+    transform-box: view-box;
+    pointer-events: none;
+    animation-duration: 400ms;
+    animation-delay: 200ms; /* spark reaches the slot at ~260 ms */
+    animation-timing-function: ease-out;
+    animation-fill-mode: both;
+  }
+  .botevo-arm.is-growing[data-dir="N"],
+  .botevo-arm.is-growing[data-dir="S"] {
+    animation-name: botevo-arm-grow-y;
+  }
+  .botevo-arm.is-growing[data-dir="E"],
+  .botevo-arm.is-growing[data-dir="W"] {
+    animation-name: botevo-arm-grow-x;
+  }
+  /* Recycled fly: grow while in flight (fly is ~320 ms). */
+  .botevo-fly .botevo-arm.is-growing {
+    animation-delay: 0ms;
+    animation-duration: 320ms;
   }
 }
 
@@ -7945,4 +7970,18 @@ html:not(.packaged-app) .support-strip-ios {
   0% { transform: scale(1); }
   35% { transform: scale(1.22); }
   100% { transform: scale(1); }
+}
+
+@keyframes botevo-arm-grow-y {
+  0% { transform: scaleY(0); }
+  60% { transform: scaleY(1.18); }
+  80% { transform: scaleY(0.96); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes botevo-arm-grow-x {
+  0% { transform: scaleX(0); }
+  60% { transform: scaleX(1.18); }
+  80% { transform: scaleX(0.96); }
+  100% { transform: scaleX(1); }
 }

@@ -982,6 +982,106 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
   assert(r.queue.every((p) => socketCount(p) <= 4), "never above 4");
 }
 
+// ---- #365 new-arm tracking + SVG grow marker ----
+{
+  // addConnector reports the added side bit
+  let r = 11;
+  for (const id of PIECE_IDS) {
+    const up = addConnector(id, r);
+    r = up.rng;
+    if (socketCount(id) === 4) {
+      assert(up.dir === 0 && up.piece === id, `addConnector ${id}: no dir at 4 connectors`);
+    } else {
+      assert(up.dir !== 0 && (PIECE_SOCKETS[id] & up.dir) === 0, `addConnector ${id}: dir was open`);
+      assert(PIECE_SOCKETS[up.piece] === (PIECE_SOCKETS[id] | up.dir), `addConnector ${id}: dir is exactly the new bit`);
+    }
+  }
+}
+{
+  // queued bots on a clear + falling case
+  let fallingHit = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    let s = startBotEvoAt(3, seed);
+    s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice(), current: "plus" };
+    s.grid[BOT_ROWS - 1]![0] = "plus";
+    s.grid[BOT_ROWS - 1]![1] = "plus";
+    const after = hardDrop(aimColumn(s, 2));
+    const keys = Object.keys(after.justUpgradedArms).map(Number).sort((a, b) => a - b);
+    assert(keys.join() === after.justUpgraded.join(), `arm keys match justUpgraded (seed ${seed})`);
+    for (const i of keys) {
+      const added = PIECE_SOCKETS[after.queue[i]!] & ~PIECE_SOCKETS.i;
+      assert(after.justUpgradedArms[i] === added, `queue[${i}] arm bit is the new connector (seed ${seed})`);
+    }
+    if (after.justUpgradedFalling) {
+      fallingHit++;
+      const added = PIECE_SOCKETS[after.current] & ~PIECE_SOCKETS.i;
+      assert(after.justUpgradedFallingArms === added, `falling arm bit is the new connector (seed ${seed})`);
+    } else {
+      assert(after.justUpgradedFallingArms === 0, "no falling arm unless falling was upgraded");
+    }
+  }
+  assert(fallingHit > 0, "falling-arm case exercised");
+  // a later plain land clears the transient hints
+  const plain = hardDrop(aimColumn(startBotEvoAt(3, 1), 0));
+  assert(plain.justUpgradedFallingArms === 0 && Object.keys(plain.justUpgradedArms).length === 0, "plain land leaves no arm hints");
+}
+{
+  // 4-connector bots can never upgrade or record an arm
+  let s = startBotEvoAt(3, 9);
+  s = { ...s, grid: s.grid.map((r) => r.slice()), queue: ["plus", "plus", "plus", "plus", "plus", "plus"], current: "plus" };
+  s.grid[BOT_ROWS - 1]![0] = "plus";
+  s.grid[BOT_ROWS - 1]![1] = "plus";
+  const after = hardDrop(aimColumn(s, 2));
+  assert(Object.keys(after.justUpgradedArms).length === 0 && after.justUpgradedFallingArms === 0, "no arm for 4-connector bots");
+}
+{
+  // recycled bottom-row bots
+  let s = startBotEvoAt(4, 6);
+  s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice() };
+  const bottom = BOT_ROWS - 1;
+  s.grid[bottom]![0] = "plus";
+  s.grid[bottom]![1] = "i";
+  s.grid[bottom]![2] = "l-ne";
+  const r = recycleBottomRow(s);
+  assert(r.justRecycled[0]!.upgradedDir === undefined, "plus recycle records no arm");
+  for (const [idx, slot] of [[1, 2], [2, 3]] as const) {
+    const item = r.justRecycled[idx]!;
+    assert(item.upgradedDir === (PIECE_SOCKETS[item.upgradedTo!] & ~PIECE_SOCKETS[item.piece]) && item.upgradedDir !== 0, "recycle item arm is the new bit");
+    assert(r.justUpgradedArms[slot] === item.upgradedDir, `queue slot ${slot} arm matches recycle item`);
+  }
+  assert(r.justUpgradedArms[1] === undefined && r.justUpgradedArms[4] === undefined, "no arm for non-upgraded slots");
+}
+{
+  // not serialized, old saves load
+  const mem = new Map<string, string>();
+  const storage: BotEvoStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k)! : null),
+    setItem: (k, v) => void mem.set(k, v),
+    removeItem: (k) => void mem.delete(k),
+  };
+  const g = startBotEvo(3);
+  g.justUpgradedArms = { 1: DIR_E };
+  g.justUpgradedFallingArms = DIR_N;
+  writeBotEvoSave(storage, { v: 1, state: g, paused: false, awaitingStageAck: false, ackedN: g.n });
+  const raw = mem.get(BOT_EVO_SAVE_KEY)!;
+  const saved = JSON.parse(raw).state;
+  assert(Object.keys(saved.justUpgradedArms ?? {}).length === 0 && !saved.justUpgradedFallingArms, "arm hints are not persisted");
+  const loaded = readBotEvoSave(storage)!;
+  assert(loaded.state.justUpgradedFallingArms === 0 && Object.keys(loaded.state.justUpgradedArms).length === 0, "loaded save has empty arm hints");
+}
+{
+  // SVG marks only the new arm
+  const svg = eggTokenSvg("plus", DIR_E);
+  assert((svg.match(/class="botevo-arm is-growing"/g) ?? []).length === 1, "exactly one growing arm");
+  assert(svg.includes('class="botevo-arm is-growing" data-dir="E"'), "the E arm is the growing one");
+  assert((svg.match(/class="botevo-arm"/g) ?? []).length === 3, "other arms stay steady");
+  assert(!eggTokenSvg("plus").includes("is-growing"), "no grow by default");
+  assert(!eggTokenSvg("i", DIR_E).includes('data-dir="E" style') || !eggTokenSvg("i", DIR_E).includes("is-growing"), "grow bit with no such arm marks nothing");
+  for (const n of ["N", "E", "S", "W"]) {
+    assert(new RegExp(`data-dir="${n}" style="transform-origin:[\\d.]+px [\\d.]+px"`).test(eggTokenSvg("plus")), `arm ${n} has an explicit origin`);
+  }
+}
+
 if (failed) {
   throw new Error(`${failed} botEvolution assertion(s) failed`);
 }

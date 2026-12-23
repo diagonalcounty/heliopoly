@@ -126,6 +126,8 @@ export interface RecycledBot {
   piece: PieceId;
   /** Shape the bot has once it lands in the queue (+1 connector, #363). */
   upgradedTo?: PieceId;
+  /** Direction bit (N/E/S/W) of the connector gained; transient FX (#365). */
+  upgradedDir?: number;
 }
 
 /** Most queued bots a single clear can upgrade (#363). */
@@ -176,6 +178,13 @@ export interface BotState {
    * upgraded by the clear (pre-shift queue[0]; #363). Transient; not saved.
    */
   justUpgradedFalling: boolean;
+  /**
+   * Queue index (after the latest land) → bitmask of connector sides newly
+   * added on that land (#365). Transient FX hint; not saved.
+   */
+  justUpgradedArms: Record<number, number>;
+  /** Newly added side bits on the falling bot (#365). Transient; not saved. */
+  justUpgradedFallingArms: number;
   /**
    * Increments each time a new falling bot spawns. Lets the UI tie transient
    * FX to one specific falling bot across gravity steps (#363). Not saved.
@@ -325,6 +334,8 @@ function cloneState(state: BotState): BotState {
     justRecycled: state.justRecycled.map((r) => ({ ...r })),
     justUpgraded: state.justUpgraded.slice(),
     justUpgradedFalling: state.justUpgradedFalling,
+    justUpgradedArms: { ...state.justUpgradedArms },
+    justUpgradedFallingArms: state.justUpgradedFallingArms,
     spawnSeq: state.spawnSeq,
   };
 }
@@ -411,6 +422,8 @@ export function startBotEvo(seed?: number): BotState {
     pendingWiden: false,
     justUpgraded: [],
     justUpgradedFalling: false,
+    justUpgradedArms: {},
+    justUpgradedFallingArms: 0,
     spawnSeq: 0,
   };
   startFall(state);
@@ -587,7 +600,7 @@ let eggSvgSeq = 0;
  * Blank SVG egg shell + retro arms matching face-review chassisSVG.
  * Gradient shell + soft highlight; rect gold end-caps. No baked face.
  */
-export function eggTokenSvg(id: PieceId): string {
+export function eggTokenSvg(id: PieceId, growMask = 0): string {
   const mask = PIECE_SOCKETS[id];
   const kind = connectorKind(id);
   const fill = SHELL_FILL[kind];
@@ -601,7 +614,17 @@ export function eggTokenSvg(id: PieceId): string {
   const mid2 = shadeHex(fill, -22);
   const deep = shadeHex(fill, -48);
   const arms = dirs
-    .map((d) => connectorArm(DIR_NAME[d]!, cx, cy, rx, ry, body))
+    .map((d) => {
+      const name = DIR_NAME[d]!;
+      const grow = (growMask & d) !== 0;
+      // Origin where the arm meets the body edge, in viewBox user units.
+      const ox = name === "E" ? cx + rx : name === "W" ? cx - rx : cx;
+      const oy = name === "S" ? cy + ry : name === "N" ? cy - ry : cy;
+      return (
+        `<g class="botevo-arm${grow ? " is-growing" : ""}" data-dir="${name}"` +
+        ` style="transform-origin:${svgNum(ox)}px ${svgNum(oy)}px">${connectorArm(name, cx, cy, rx, ry, body)}</g>`
+      );
+    })
     .join("");
   const hiOp = body.highlightOpacity;
 
@@ -738,14 +761,14 @@ function pieceForMask(mask: number): PieceId | null {
 export function addConnector(
   id: PieceId,
   rng: number,
-): { rng: number; piece: PieceId } {
+): { rng: number; piece: PieceId; dir: number } {
   const mask = PIECE_SOCKETS[id];
   const open = DIRS.filter((d) => (mask & d) === 0);
-  if (!open.length) return { rng, piece: id };
+  if (!open.length) return { rng, piece: id, dir: 0 };
   const step = stepRng(rng);
   const dir = open[Math.floor(step.n * open.length)]!;
   const upgraded = pieceForMask(mask | dir);
-  return { rng: step.rng, piece: upgraded ?? id };
+  return { rng: step.rng, piece: upgraded ?? id, dir: upgraded ? dir : 0 };
 }
 
 /** Queued bots a clear of `size` earns at target `n` (#363): 1 + extra, max 3. */
@@ -756,9 +779,13 @@ export function clearUpgradeReward(size: number, n: number): number {
 /**
  * Upgrade up to `count` queued bots by +1 connector each (never twice per
  * call). Picks randomly from the next 3 eligible bots, then spills into
- * indices 3-5. Remainder is dropped. Returns the upgraded queue indices.
+ * indices 3-5. Remainder is dropped. Returns upgraded queue index → added
+ * side bit (#365).
  */
-function upgradeQueued(state: BotState, count: number): number[] {
+function upgradeQueued(
+  state: BotState,
+  count: number,
+): Map<number, number> {
   const queue = state.queue.slice();
   const eligible = (i: number) => socketCount(queue[i]!) < 4;
   const near: number[] = [];
@@ -775,13 +802,15 @@ function upgradeQueued(state: BotState, count: number): number[] {
       chosen.push(pool.splice(Math.floor(step.n * pool.length), 1)[0]!);
     }
   }
+  const added = new Map<number, number>();
   for (const i of chosen) {
     const up = addConnector(queue[i]!, state.rng);
     state.rng = up.rng;
     queue[i] = up.piece;
+    added.set(i, up.dir);
   }
   state.queue = queue;
-  return chosen.sort((a, b) => a - b);
+  return added;
 }
 
 function creditBoxes(state: BotState, count: number): void {
@@ -835,6 +864,7 @@ function recycleBottomRowInPlace(state: BotState): void {
   const priorTail = state.queue.slice(1);
   const slots: PieceId[] = [];
   const upgradedSlots: number[] = [];
+  const upgradedSlotDirs: Record<number, number> = {};
   for (const item of recycled) {
     if (slots.length >= BOT_QUEUE - 1) break;
     // Each recycled bot gains +1 connector on its way into the queue (#363).
@@ -842,7 +872,9 @@ function recycleBottomRowInPlace(state: BotState): void {
     state.rng = up.rng;
     if (up.piece !== item.piece) {
       item.upgradedTo = up.piece;
+      item.upgradedDir = up.dir;
       upgradedSlots.push(slots.length + 1);
+      upgradedSlotDirs[slots.length + 1] = up.dir;
     }
     slots.push(up.piece);
   }
@@ -872,6 +904,11 @@ function recycleBottomRowInPlace(state: BotState): void {
     ...state.justUpgraded.filter((i) => i > nRecycled),
     ...upgradedSlots,
   ].sort((a, b) => a - b);
+  const arms: Record<number, number> = {};
+  for (const [k, v] of Object.entries(state.justUpgradedArms)) {
+    if (Number(k) > nRecycled) arms[Number(k)] = v;
+  }
+  state.justUpgradedArms = { ...arms, ...upgradedSlotDirs };
 }
 
 /** Clear recycle FX flash after muted flies settle. */
@@ -882,9 +919,9 @@ export function clearJustRecycled(state: BotState): BotState {
   return next;
 }
 
-function resolveMorphs(state: BotState): Set<number> {
+function resolveMorphs(state: BotState): Map<number, number> {
   const flash: string[] = [];
-  const upgraded = new Set<number>();
+  const upgraded = new Map<number, number>();
   let guard = 0;
   const cellCount = BOT_ROWS * Math.max(gridCols(state.grid), BOT_STAGE_MAX);
   while (guard++ < cellCount) {
@@ -904,7 +941,9 @@ function resolveMorphs(state: BotState): Set<number> {
       // A clear that fills a widening bar earns double (#363).
       const mult = !wasWiden && state.pendingWiden ? 2 : 1;
       const reward = clearUpgradeReward(g.length, target) * mult;
-      for (const i of upgradeQueued(state, reward)) upgraded.add(i);
+      for (const [i, dir] of upgradeQueued(state, reward)) {
+        upgraded.set(i, (upgraded.get(i) ?? 0) | dir);
+      }
     }
     const grid = cloneGrid(state.grid);
     for (const k of kill) {
@@ -988,6 +1027,8 @@ function landFalling(state: BotState): void {
   state.pendingWiden = false;
   state.justUpgraded = [];
   state.justUpgradedFalling = false;
+  state.justUpgradedArms = {};
+  state.justUpgradedFallingArms = 0;
   const clearUpgrades = resolveMorphs(state);
   const promotions = state.pendingPromotions;
   const widen = state.pendingWiden;
@@ -997,10 +1038,15 @@ function landFalling(state: BotState): void {
   // Queue shifted by one: queue[0] is now the falling bot, which already
   // carries its upgrade; remaining indices move up one slot.
   state.justUpgradedFalling = clearUpgrades.has(0);
-  state.justUpgraded = [...clearUpgrades]
+  state.justUpgradedFallingArms = clearUpgrades.get(0) ?? 0;
+  state.justUpgraded = [...clearUpgrades.keys()]
     .map((i) => i - 1)
     .filter((i) => i >= 0)
     .sort((a, b) => a - b);
+  state.justUpgradedArms = {};
+  for (const [i, dir] of clearUpgrades) {
+    if (i >= 1) state.justUpgradedArms[i - 1] = dir;
+  }
   if (widen) {
     // Skip recycle on the bar that rebuilds (#240 HITL).
     rebuildPlayfield(state);
@@ -1244,6 +1290,8 @@ function parseState(value: unknown): BotState | null {
     pendingWiden: raw.pendingWiden,
     justUpgraded: [],
     justUpgradedFalling: false,
+    justUpgradedArms: {},
+    justUpgradedFallingArms: 0,
     spawnSeq: 0,
   };
 }

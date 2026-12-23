@@ -135,7 +135,6 @@ import {
   liveChainCells,
   connectorKind,
   eggTokenSvg,
-  eggTokenDataUrl,
   queueMosaicSpin,
   queuePixelStrength,
   SHELL_FILL,
@@ -3013,6 +3012,27 @@ function clearBotEvoFallingUpgrade(): void {
     .forEach((el) => el.classList.remove("is-upgraded"));
 }
 
+/**
+ * Mark only the newly added connector arms inside `root` so CSS grows them
+ * out of the body (#365). Applied to the live DOM at FX time (never replayed
+ * by later re-renders, which draw arms at full size).
+ */
+function growBotEvoArms(root: Element | null, mask: number): void {
+  if (!root || !mask) return;
+  const names: [number, string][] = [
+    [DIR_N, "N"],
+    [DIR_E, "E"],
+    [DIR_S, "S"],
+    [DIR_W, "W"],
+  ];
+  for (const [bit, name] of names) {
+    if ((mask & bit) === 0) continue;
+    root
+      .querySelector(`.botevo-arm[data-dir="${name}"]`)
+      ?.classList.add("is-growing");
+  }
+}
+
 function botEvoReducedMotion(): boolean {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
@@ -3026,6 +3046,8 @@ function playBotEvoUpgradeFx(
   keys: string[],
   slots: number[],
   fallingUpgraded = false,
+  slotArms: Record<number, number> = {},
+  fallingArms = 0,
 ): void {
   if (!slots.length && !fallingUpgraded) return;
   const slotEls = Array.from(
@@ -3035,6 +3057,7 @@ function playBotEvoUpgradeFx(
     .map((i) => slotEls[i])
     .filter((el): el is HTMLElement => !!el);
   for (const el of targets) el.classList.add("is-upgraded");
+  slots.forEach((i) => growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0));
   const fallingEl = fallingUpgraded
     ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
     : null;
@@ -3042,6 +3065,7 @@ function playBotEvoUpgradeFx(
     botEvoUpgradeFalling = true;
     botEvoUpgradeFallingSeq = botEvoState?.spawnSeq ?? -1;
     fallingEl.classList.add("is-upgraded");
+    growBotEvoArms(fallingEl, fallingArms);
   }
   cue("botUpgrade");
   if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
@@ -3124,22 +3148,26 @@ function flyRecycleToQueue(items: RecycledBot[]): void {
     el.style.height = `${from.height * 0.76}px`;
     el.style.marginLeft = `${from.width * 0.12}px`;
     el.style.marginTop = `${from.height * 0.12}px`;
-    const img = document.createElement("img");
-    img.src = eggTokenDataUrl(item.piece);
-    img.alt = "";
-    img.draggable = false;
-    el.appendChild(img);
+    // Inline SVG (not <img>) so CSS can grow the new arm (#365).
+    const sprite = document.createElement("span");
+    sprite.className = "botevo-sprite";
+    sprite.setAttribute("aria-hidden", "true");
+    const grows = !!item.upgradedTo && !!item.upgradedDir;
+    sprite.innerHTML = eggTokenSvg(
+      grows ? item.upgradedTo! : item.piece,
+      grows ? item.upgradedDir : 0,
+    );
+    el.appendChild(sprite);
     botEvoFxEl.appendChild(el);
     const dx = to.left + to.width / 2 - (from.left + from.width / 2);
     const dy = to.top + to.height / 2 - (from.top + from.height / 2);
     const delay = i * BOTEVO_RECYCLE_STAGGER_MS;
     if (item.upgradedTo) {
-      const upgraded = item.upgradedTo;
-      // The new connector pops in mid-flight (#363).
-      window.setTimeout(() => {
-        img.src = eggTokenDataUrl(upgraded);
-        el.classList.add("is-upgrading");
-      }, delay + BOTEVO_RECYCLE_MS / 2);
+      // The new arm grows out of the body during the flight (#363, #365).
+      window.setTimeout(
+        () => el.classList.add("is-upgrading"),
+        delay + BOTEVO_RECYCLE_MS / 2,
+      );
     }
     window.setTimeout(() => {
       requestAnimationFrame(() => {
@@ -3195,6 +3223,8 @@ function afterBotEvoLand(): void {
       botEvoState.justMorphed,
       clearSlots,
       botEvoState.justUpgradedFalling,
+      botEvoState.justUpgradedArms,
+      botEvoState.justUpgradedFallingArms,
     );
     clearBotEvoMorphTimer();
     botEvoMorphTimer = window.setTimeout(() => finishBotEvoMorph(), BOTEVO_MORPH_MS);
