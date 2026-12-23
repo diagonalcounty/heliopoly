@@ -13,6 +13,7 @@ import {
   toggleOverviewClose,
   zoomAt,
 } from "./camera";
+import { createManualPause } from "./cameraBeats";
 
 export type JourneyBoardMode = "classic" | "enhanced";
 export const JOURNEY_BOARD_MODE_KEY = "heliopoly.journey-board-mode";
@@ -68,6 +69,12 @@ export interface EnhancedBoard {
   /** True right after a drag/pinch so the trailing click is ignored. */
   consumeSuppressedClick(): boolean;
   recenter(): void;
+  /** Auto-camera (#372): glide to `to` over `ms` (0 = cut). No-op in Classic. */
+  moveCamera(to: Camera, ms: number): void;
+  /** True after a manual pan/zoom until the next turn or Recenter. */
+  manualPaused(): boolean;
+  /** New turn began: re-enable auto camera. */
+  turnStart(): void;
 }
 
 export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
@@ -76,6 +83,7 @@ export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
   let cam: Camera = overviewCamera(canvas.width, canvas.height);
   let raf = 0;
   let suppressClick = false;
+  const pause = createManualPause();
 
   const pointers = new Map<number, { x: number; y: number }>();
   let dragMoved = false;
@@ -109,10 +117,15 @@ export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
 
   /** Move camera to `to`; glides unless Speed is Instant or reduced motion. */
   function goTo(to: Camera, animate: boolean): void {
+    glide(to, animate ? animMs(GLIDE_MS) : 0);
+  }
+
+  /** Glide over an already Speed-scaled `ms`; reduced motion cuts. */
+  function glide(to: Camera, rawMs: number): void {
     const { w, h } = dims();
     to = clampCamera(to, w, h);
     stopGlide();
-    const ms = animate && !prefersReducedMotion() ? animMs(GLIDE_MS) : 0;
+    const ms = !prefersReducedMotion() ? rawMs : 0;
     if (ms <= 0) {
       cam = to;
       syncUi();
@@ -140,17 +153,20 @@ export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
     pointers.clear();
     const { w, h } = dims();
     cam = overviewCamera(w, h);
+    pause.turnStart();
     canvas.style.touchAction = m === "enhanced" ? "none" : "";
     syncUi();
     redraw();
   }
 
   function recenter(): void {
+    pause.recenter();
     const { w, h } = dims();
     goTo(overviewCamera(w, h), true);
   }
 
   function manual(next: Camera): void {
+    pause.manual();
     stopGlide();
     cam = next;
     syncUi();
@@ -221,6 +237,7 @@ export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
       Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_PX
     ) {
       lastTap = null;
+      pause.manual();
       const { w, h } = dims();
       goTo(toggleOverviewClose(cam, p.x, p.y, w, h), true);
     } else {
@@ -263,5 +280,11 @@ export function createEnhancedBoard(deps: EnhancedBoardDeps): EnhancedBoard {
       return s;
     },
     recenter,
+    moveCamera(to, ms) {
+      if (mode !== "enhanced") return;
+      glide(to, ms);
+    },
+    manualPaused: () => pause.paused(),
+    turnStart: () => pause.turnStart(),
   };
 }

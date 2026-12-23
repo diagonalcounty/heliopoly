@@ -12,6 +12,7 @@ import {
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
 import { createEnhancedBoard } from "./journey/enhancedBoard";
+import { type Beat, planBeat } from "./journey/cameraBeats";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -1077,9 +1078,79 @@ async function animatePath(
     visualNode[playerId] = frame.nodeId;
     cue("hop", "hop");
     drawBoard();
+    runCameraBeat("hop", !ai, frame.nodeId);
     await sleep(frame.passThrough ? passMs : stopMs);
   }
+  const landing = runCameraBeat("landing", !ai, frames[frames.length - 1]!.nodeId);
+  if (landing && landing.holdMs > 0) {
+    await new Promise<void>((r) => setTimeout(r, landing.holdMs));
+  }
+  if (landing?.follow) runCameraBeat("overview", !ai);
   delete visualNode[playerId];
+}
+
+// —— Enhanced Board camera choreography (#372). No-ops when Enhanced is off. ——
+function runCameraBeat(
+  beat: Beat,
+  activePlayerIsHuman: boolean,
+  focusNodeId?: string,
+  routePoints?: { x: number; y: number }[],
+) {
+  if (!enhancedBoard.enabled()) return null;
+  let focus: { x: number; y: number } | undefined;
+  const n = focusNodeId ? lastProject?.board.nodes[focusNodeId] : undefined;
+  if (n && lastProject) focus = lastProject.project(n.x, n.y);
+  const rect = canvas.getBoundingClientRect();
+  const plan = planBeat({
+    beat,
+    activePlayerIsHuman,
+    speed: animSpeed,
+    viewport: {
+      w: canvas.width,
+      h: canvas.height,
+      screenW: rect.width || window.innerWidth,
+      screenH: window.innerHeight,
+    },
+    manualPaused: enhancedBoard.manualPaused(),
+    animMs,
+    focus,
+    routePoints,
+  });
+  if (plan.target) enhancedBoard.moveCamera(plan.target, plan.durationMs);
+  return plan;
+}
+
+let camTurnKey = -1;
+let camDecisionKey = "";
+/** Called after each render: turn-start reset, route framing, overview before decisions. */
+function syncCameraBeats(): void {
+  if (!enhancedBoard.enabled() || !state || animating) return;
+  if (state.gameTurn !== camTurnKey) {
+    camTurnKey = state.gameTurn;
+    enhancedBoard.turnStart();
+  }
+  const p = currentPlayer(state);
+  const human = p.agent === "human";
+  let key = "";
+  let beat: Beat = "decision";
+  let pts: { x: number; y: number }[] | undefined;
+  if (human && humanRoutePreviewReady() && lastRoutePreview) {
+    key = `route:${state.gameTurn}:${state.lastRoll?.total}`;
+    beat = "route";
+    pts = [
+      lastRoutePreview.poly[0],
+      ...lastRoutePreview.stops,
+    ].filter((q): q is { x: number; y: number } => !!q);
+  } else if (human && state.phase === "await_post_land") {
+    key = `buy:${state.gameTurn}`;
+  } else if (humanDuelNeedsInput(state)) {
+    key = `duel:${state.gameTurn}:${state.pendingDuel?.challengerStance}:${state.pendingDuel?.defenderStance}`;
+  } else if (!auctionRoot.classList.contains("hidden")) {
+    key = `auction:${state.gameTurn}`;
+  }
+  if (key === camDecisionKey) return;
+  camDecisionKey = key;
+  if (key) runCameraBeat(beat, human, undefined, pts);
 }
 
 function humanDuelNeedsInput(s: GameState): boolean {
@@ -4987,6 +5058,7 @@ function render(): void {
   setAiDifficultyLocked(!!state && state.phase !== "game_over");
   dossier.refresh();
   paintAuctionPrompt();
+  syncCameraBeats();
 }
 
 function renderSide(): void {
