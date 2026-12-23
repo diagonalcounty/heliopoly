@@ -195,3 +195,131 @@ for (const enhanced of [false, true]) {
     await expect(page.locator("#board-recenter")).toBeHidden();
   });
 }
+
+// —— Turn spotlight, handoff banner, vignette (#375) ——
+/** Slow-ish speed so the ~700 ms banner is not skipped (helpers prime Instant). */
+async function setSpeed(page: import("@playwright/test").Page, v: string) {
+  // The header Speed select is hidden on phones: drive it directly.
+  await page.evaluate((val) => {
+    const el = document.getElementById("anim-speed") as HTMLSelectElement;
+    el.value = val;
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, v);
+}
+
+test("handoff banner: correct name/color, pointer-events none, never blocks Roll/Book/End or the board", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await setSpeed(page, "slow"); // longest hold: stable window for the hit test
+  await page.locator("#board-mode-toggle").check();
+  await expect(page.locator(".turn-banner")).toBeVisible();
+  const r = await page.evaluate(() => {
+    const b = document.querySelector(".turn-banner") as HTMLElement | null;
+    if (!b) return null;
+    const hitsBanner = (sel: string) => {
+      const el = document.querySelector(sel) as HTMLElement;
+      el.scrollIntoView({ block: "center" });
+      const rc = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
+      return { under: !!hit && (hit === el || el.contains(hit)), what: hit ? hit.tagName + "#" + hit.id + "." + hit.className : "none", banner: !!hit?.closest(".turn-banner,.turn-vignette") };
+    };
+    const cv = document.getElementById("board")!.getBoundingClientRect();
+    // Sweep a grid of board points: none may land on the banner.
+    let boardHitsBanner = false;
+    for (let fx = 0.1; fx <= 0.9; fx += 0.1)
+      for (let fy = 0.1; fy <= 0.9; fy += 0.1) {
+        const hit = document.elementFromPoint(cv.left + cv.width * fx, cv.top + cv.height * fy);
+        if (hit?.closest(".turn-banner,.turn-vignette")) boardHitsBanner = true;
+      }
+    const center = document.elementFromPoint(cv.left + cv.width / 2, cv.top + cv.height / 2);
+    const st = document.getElementById("board-stage")!.getBoundingClientRect();
+    const br = b.getBoundingClientRect();
+    return {
+      text: b.textContent,
+      color: b.style.getPropertyValue("--turn-color"),
+      pe: getComputedStyle(b).pointerEvents,
+      focusable: b.querySelectorAll("button,a,input,select,textarea,[tabindex]").length,
+      roll: hitsBanner("#btn-roll"),
+      book: hitsBanner("#btn-buy"),
+      end: hitsBanner("#btn-end"),
+      boardHitsBanner,
+      centerIsCanvas: center?.id === "board",
+      inside: br.left >= st.left && br.top >= st.top && br.right <= st.right && br.bottom <= st.bottom,
+    };
+  });
+  expect(r).not.toBeNull();
+  expect(r!.text).toMatch(/'s turn$/);
+  expect(r!.color).toMatch(/\S/);
+  expect(r!.pe).toBe("none");
+  expect(r!.focusable).toBe(0);
+  for (const k of ["roll", "book", "end"] as const) {
+    expect(r![k].banner).toBe(false);
+    // Book can sit below the sticky phone header; it only has to be free of the banner.
+    if (k !== "book") expect(r![k].under, k + JSON.stringify(r![k])).toBe(true);
+  }
+  expect(r!.boardHitsBanner).toBe(false);
+  expect(r!.centerIsCanvas).toBe(true);
+  expect(r!.inside).toBe(true);
+  // Clean up on toggle-off.
+  await page.locator("#board-mode-toggle").uncheck();
+  await expect(page.locator(".turn-banner")).toHaveCount(0);
+});
+
+test("handoff banner: skipped at Fast/Instant; none in Classic", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await setSpeed(page, "fast");
+  await page.locator("#board-mode-toggle").check();
+  await page.waitForTimeout(150);
+  await expect(page.locator(".turn-banner")).toHaveCount(0);
+  await page.locator("#board-mode-toggle").uncheck();
+  await setSpeed(page, "slow");
+  await page.locator("#btn-roll").click();
+  await page.waitForTimeout(300);
+  await expect(page.locator(".turn-banner")).toHaveCount(0);
+  await expect(page.locator(".turn-vignette")).toHaveCount(0);
+});
+
+test("vignette: only during card/duel/auction, pointer-events none, removed on toggle-off", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await page.locator("#board-mode-toggle").check();
+  await expect(page.locator(".turn-vignette")).toHaveCount(0);
+  const r = await page.evaluate(async () => {
+    const root = document.getElementById("announce-root")!;
+    root.classList.remove("hidden"); // same signal showAnnouncement() raises
+    await new Promise((res) => setTimeout(res, 50));
+    const v = document.querySelector(".turn-vignette") as HTMLElement | null;
+    const st = document.getElementById("board-stage")!.getBoundingClientRect();
+    const stack = document
+      .elementsFromPoint(st.left + st.width / 2, st.top + st.height / 2)
+      .some((e) => e.classList.contains("turn-vignette"));
+    const out = {
+      shown: !!v,
+      pe: v ? getComputedStyle(v).pointerEvents : "",
+      focusable: v ? v.querySelectorAll("button,a,input,select,textarea,[tabindex]").length : -1,
+      inHitStack: stack,
+    };
+    root.classList.add("hidden");
+    await new Promise((res) => setTimeout(res, 50));
+    return { ...out, gone: !document.querySelector(".turn-vignette") };
+  });
+  expect(r.shown).toBe(true);
+  expect(r.pe).toBe("none");
+  expect(r.focusable).toBe(0);
+  expect(r.inHitStack).toBe(false);
+  expect(r.gone).toBe(true);
+});
+
+test("Classic default parity: no spotlight overlays and Roll/End stay on screen", async ({ page }) => {
+  await bootSetup(page);
+  await launch(page);
+  await setSpeed(page, "slow");
+  await expect(page.locator("#board-stage")).not.toHaveAttribute("data-journey-board", "enhanced");
+  await page.waitForTimeout(300);
+  await expect(page.locator(".turn-banner, .turn-vignette")).toHaveCount(0);
+  for (const id of ["#btn-roll", "#btn-end"]) {
+    const bb = await boxOf(page, id);
+    expect(bb.top + bb.height).toBeLessThanOrEqual(844);
+  }
+});
