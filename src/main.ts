@@ -10,6 +10,7 @@ import {
   startBotEvoQueueGrow,
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
+import { createEnhancedBoard } from "./journey/enhancedBoard";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -5330,7 +5331,21 @@ function drawBoard(): void {
   const h = canvas.height;
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(getStarField(w, h), 0, 0);
+  const cam = enhancedBoard.camera();
+  if (!cam) {
+    drawBoardScene(w, h);
+    return;
+  }
+  // Enhanced Board (Beta, #371): one camera transform around the same draw calls.
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.cx, -cam.cy);
+  drawBoardScene(w, h);
+  ctx.restore();
+}
 
+function drawBoardScene(w: number, h: number): void {
   const board = state?.board ?? createV0Board();
   const { project, sun, scale } = boardProjector(board, w, h);
   lastProject = { project, board };
@@ -5655,6 +5670,24 @@ function drawBoard(): void {
   }
 }
 
+// —— Enhanced Board (Beta) (#371) ——
+const enhancedBoard = createEnhancedBoard({
+  canvas,
+  stage: document.getElementById("board-stage") as HTMLElement,
+  recenterBtn: document.getElementById("board-recenter") as HTMLElement,
+  redraw: () => drawBoard(),
+  animMs,
+});
+const boardModeToggle = document.getElementById(
+  "board-mode-toggle",
+) as HTMLInputElement | null;
+if (boardModeToggle) {
+  boardModeToggle.checked = enhancedBoard.enabled();
+  boardModeToggle.addEventListener("change", () => {
+    enhancedBoard.setMode(boardModeToggle.checked ? "enhanced" : "classic");
+  });
+}
+
 // —— Board pick (hover inspect + path land #15 + King's Quest warp) ——
 function canvasBoardCoords(
   clientX: number,
@@ -5662,10 +5695,11 @@ function canvasBoardCoords(
 ): { sx: number; sy: number } | null {
   if (!lastProject) return null;
   const rect = canvas.getBoundingClientRect();
-  return {
-    sx: (clientX - rect.left) * (canvas.width / rect.width),
-    sy: (clientY - rect.top) * (canvas.height / rect.height),
-  };
+  const b = enhancedBoard.screenToBoard(
+    (clientX - rect.left) * (canvas.width / rect.width),
+    (clientY - rect.top) * (canvas.height / rect.height),
+  );
+  return { sx: b.x, sy: b.y };
 }
 
 function hitNodeAt(sx: number, sy: number): string | null {
@@ -5795,6 +5829,7 @@ canvas.addEventListener("mouseleave", () => {
 });
 
 canvas.addEventListener("click", (ev) => {
+  if (enhancedBoard.consumeSuppressedClick()) return;
   if (!state || animating) return;
   const coords = canvasBoardCoords(ev.clientX, ev.clientY);
   if (!coords) return;
