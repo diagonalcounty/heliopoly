@@ -586,7 +586,7 @@ test.describe("phone Lab egg-bot-evolution #203", () => {
     await expect(page.locator("#botevo-intro")).not.toHaveClass(/hidden/);
     await expect(page.locator("#botevo-title")).toHaveText("Make a bigger bot");
     await expect(page.locator("#botevo-card-title")).toContainText("Join three");
-    await expect(page.locator("#botevo-card-body")).toContainText("one bigger bot");
+    await expect(page.locator("#botevo-card-body")).toContainText("Tap a column");
     await expect(page.locator("#botevo-card-body")).not.toContainText(/blast|save, not/i);
     await expect(page.locator("#btn-lab")).toHaveAttribute("aria-label", "Home");
     const begin = await boxOf(page, "#botevo-begin");

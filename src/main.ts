@@ -155,6 +155,7 @@ import {
   type PieceId,
   type QueueMosaicSpin,
   type RecycledBot,
+  BOT_QUEUE,
 } from "./lab/botEvolution";
 import {
   BOTEVO_KEEP_GOING,
@@ -2997,6 +2998,99 @@ function flyMorphToBar(keys: string[]): void {
   }
 }
 
+const BOTEVO_UPGRADE_MS = 520;
+let botEvoUpgradeTimer: number | null = null;
+/** True while the falling cell should wear the upgrade highlight (#363). */
+let botEvoUpgradeFalling = false;
+/** spawnSeq of the falling bot that was upgraded; ring only shows on it. */
+let botEvoUpgradeFallingSeq = -1;
+
+function clearBotEvoFallingUpgrade(): void {
+  botEvoUpgradeFalling = false;
+  botEvoUpgradeFallingSeq = -1;
+  botEvoGridEl
+    .querySelectorAll(".botevo-cell.is-upgraded")
+    .forEach((el) => el.classList.remove("is-upgraded"));
+}
+
+function botEvoReducedMotion(): boolean {
+  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * Queue upgrade FX (#363): spark from cleared bots into upgraded queue slots,
+ * then a pulse up to the battery bar. Purely visual, ~520 ms, never blocks
+ * input or gravity. Reduced motion: static highlight only.
+ */
+function playBotEvoUpgradeFx(
+  keys: string[],
+  slots: number[],
+  fallingUpgraded = false,
+): void {
+  if (!slots.length && !fallingUpgraded) return;
+  const slotEls = Array.from(
+    botEvoQueueEl.querySelectorAll<HTMLElement>(".botevo-queue-egg"),
+  );
+  const targets = slots
+    .map((i) => slotEls[i])
+    .filter((el): el is HTMLElement => !!el);
+  for (const el of targets) el.classList.add("is-upgraded");
+  const fallingEl = fallingUpgraded
+    ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
+    : null;
+  if (fallingEl) {
+    botEvoUpgradeFalling = true;
+    botEvoUpgradeFallingSeq = botEvoState?.spawnSeq ?? -1;
+    fallingEl.classList.add("is-upgraded");
+  }
+  cue("botUpgrade");
+  if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
+  botEvoUpgradeTimer = window.setTimeout(() => {
+    botEvoUpgradeTimer = null;
+    botEvoQueueEl
+      .querySelectorAll(".is-upgraded")
+      .forEach((el) => el.classList.remove("is-upgraded"));
+    clearBotEvoFallingUpgrade();
+    document.querySelectorAll(".botevo-spark").forEach((el) => el.remove());
+  }, BOTEVO_UPGRADE_MS + 80);
+  if (botEvoReducedMotion()) return;
+  const cells: DOMRect[] = [];
+  for (const k of keys) {
+    const [rs, cs] = k.split(",");
+    const cell = botEvoGridEl.querySelector(`[data-r="${rs}"][data-c="${cs}"]`);
+    if (cell) cells.push(cell.getBoundingClientRect());
+  }
+  const src = cells.length
+    ? {
+        x: cells.reduce((n, r) => n + r.left + r.width / 2, 0) / cells.length,
+        y: cells.reduce((n, r) => n + r.top + r.height / 2, 0) / cells.length,
+      }
+    : null;
+  if (!src) return;
+  const bar = botEvoBarEl.getBoundingClientRect();
+  const half = BOTEVO_UPGRADE_MS / 2;
+  const sparkTargets = fallingEl ? [...targets, fallingEl] : targets;
+  for (const t of sparkTargets) {
+    const r = t.getBoundingClientRect();
+    const tx = r.left + r.width / 2;
+    const ty = r.top + r.height / 2;
+    const spark = document.createElement("span");
+    spark.className = "botevo-spark";
+    spark.style.left = `${src.x}px`;
+    spark.style.top = `${src.y}px`;
+    document.body.appendChild(spark);
+    requestAnimationFrame(() => {
+      spark.style.transition = `transform ${half}ms ease-out`;
+      spark.style.transform = `translate(${tx - src.x}px, ${ty - src.y}px)`;
+    });
+    window.setTimeout(() => {
+      spark.style.transition = `transform ${half}ms ease-in, opacity ${half}ms linear`;
+      spark.style.transform = `translate(${bar.left + bar.width / 2 - src.x}px, ${bar.top + bar.height / 2 - src.y}px) scale(0.5)`;
+      spark.style.opacity = "0";
+    }, half);
+  }
+}
+
 function finishBotEvoRecycle(): void {
   botEvoRecycleTimer = null;
   botEvoRecycleFlying = false;
@@ -3039,6 +3133,14 @@ function flyRecycleToQueue(items: RecycledBot[]): void {
     const dx = to.left + to.width / 2 - (from.left + from.width / 2);
     const dy = to.top + to.height / 2 - (from.top + from.height / 2);
     const delay = i * BOTEVO_RECYCLE_STAGGER_MS;
+    if (item.upgradedTo) {
+      const upgraded = item.upgradedTo;
+      // The new connector pops in mid-flight (#363).
+      window.setTimeout(() => {
+        img.src = eggTokenDataUrl(upgraded);
+        el.classList.add("is-upgrading");
+      }, delay + BOTEVO_RECYCLE_MS / 2);
+    }
     window.setTimeout(() => {
       requestAnimationFrame(() => {
         el.style.transform = `translate(${dx}px, ${dy}px) scale(0.92)`;
@@ -3082,8 +3184,18 @@ function afterBotEvoLand(): void {
   const sig = botEvoState.justMorphed.slice().sort().join(",");
   if (sig && sig !== botEvoMorphSig) {
     botEvoMorphSig = sig;
+    // Recycled slots get their own fly-in FX; the rest came from this clear.
+    const recycledN = Math.min(botEvoState.justRecycled.length, BOT_QUEUE - 1);
+    const clearSlots = botEvoState.justUpgraded.filter(
+      (i) => i < 1 || i > recycledN,
+    );
     cue("botEvolve", "claim");
     flyMorphToBar(botEvoState.justMorphed);
+    playBotEvoUpgradeFx(
+      botEvoState.justMorphed,
+      clearSlots,
+      botEvoState.justUpgradedFalling,
+    );
     clearBotEvoMorphTimer();
     botEvoMorphTimer = window.setTimeout(() => finishBotEvoMorph(), BOTEVO_MORPH_MS);
   } else {
@@ -3283,6 +3395,14 @@ function renderBotEvo(): void {
       const morphing = morph.has(`${r},${c}`);
       if (live.has(`${r},${c}`)) btn.classList.add("is-live");
       if (falling) btn.classList.add("is-falling");
+      if (
+        falling &&
+        botEvoUpgradeFalling &&
+        botEvoState.phase === "falling" &&
+        botEvoState.spawnSeq === botEvoUpgradeFallingSeq
+      ) {
+        btn.classList.add("is-upgraded");
+      }
       if (morphing) btn.classList.add("is-morph");
       if (newLand.has(`${r},${c}`)) btn.classList.add("is-land");
       if (landed) {
@@ -3477,7 +3597,7 @@ function startBotEvoPlay(): void {
 function openBotEvo(): void {
   const save = readBotEvoSave(botEvoStorage());
   if (save) showBotEvoResumeGate();
-  else startBotEvoPlay();
+  else showBotEvoIntro(); // First open: Beat 1 card, Begin starts play (#363).
   botEvoRoot.classList.remove("hidden");
   botEvoRoot.setAttribute("aria-hidden", "false");
   document.body.classList.add("handbook-open");
