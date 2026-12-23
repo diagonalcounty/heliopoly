@@ -7900,3 +7900,44 @@ html:not(.packaged-app) .support-strip-ios {
 @keyframes botevo-tut-ring { 0%, 22% { opacity: 0; transform: scale(0.5); } 28% { opacity: 1; } 42%, 100% { opacity: 0; transform: scale(1.8); } }
 @keyframes botevo-tut-col { 0% { max-width: 0; opacity: 0; margin-inline: -1.5px; } 12%, 85% { max-width: 40px; opacity: 1; margin-inline: 0; } 100% { max-width: 40px; opacity: 1; } }
 @keyframes botevo-tut-pop { 0% { transform: scale(0); opacity: 0; } 12%, 90% { transform: scale(1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+
+/* Queue upgrades (#363): spark + connector pop. Static highlight when motion is reduced. */
+.botevo-spark {
+  position: fixed;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6c8 0%, #ffd95a 55%, rgba(255, 217, 90, 0) 100%);
+  box-shadow: 0 0 12px rgba(255, 217, 120, 0.95);
+  pointer-events: none;
+  z-index: 2300;
+}
+
+.botevo-queue-egg.is-upgraded {
+  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+  border-radius: 10px;
+}
+
+.botevo-fly.is-recycle.is-upgrading {
+  box-shadow: 0 0 0 2px #ffd95a, 0 0 12px rgba(255, 217, 120, 0.9);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .botevo-queue-egg.is-upgraded {
+    animation: botevo-upgrade-pop 520ms ease-out;
+  }
+  .botevo-fly.is-recycle.is-upgrading img {
+    animation: botevo-upgrade-pop 280ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .botevo-spark { display: none; }
+}
+
+@keyframes botevo-upgrade-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}

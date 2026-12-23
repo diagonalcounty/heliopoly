@@ -56,6 +56,9 @@ import {
   type BotGrid,
   type BotState,
   type PieceId,
+  addConnector,
+  clearUpgradeReward,
+  hardDrop,
 } from "./botEvolution";
 import {
   availableLookKinds,
@@ -381,7 +384,7 @@ assert(!socketsMeet("l-ne", "i", DIR_S), "L-NE has no south pin");
   assert(recycled.queue[0] === slot0, "recycle keeps slot 1 / queue[0]");
   assert(recycled.queue.length === BOT_QUEUE, "recycle queue stays length 6");
   assert(
-    recycled.queue.slice(1, 6).join() === "dash,i,plus,t-n,l-ne",
+    isUpgradeOrSame(["dash", "i", "plus", "t-n", "l-ne"], recycled.queue.slice(1, 6)),
     "recycled bots fill slots 2–6 L→R",
   );
   assert(
@@ -421,7 +424,7 @@ assert(!socketsMeet("l-ne", "i", DIR_S), "L-NE has no south pin");
   // col 1 empty on 3-wide — skip, no ghost bots
   const recycled = recycleBottomRow(s);
   assert(recycled.queue[0] === slot0, "partial recycle keeps slot 1");
-  assert(recycled.queue[1] === "plus" && recycled.queue[2] === "dash", "L→R occupied only");
+  assert(isUpgradeOrSame(["plus", "dash"], recycled.queue.slice(1, 3)), "L→R occupied only");
   assert(
     recycled.queue.slice(3).join() === priorTail.slice(0, 3).join(),
     "remaining slots 4–6 fill from prior queue tail (no holes)",
@@ -793,6 +796,163 @@ assert(!socketsMeet("l-ne", "i", DIR_S), "L-NE has no south pin");
   assert(readBotEvoSave(storage) === null, "start over clears the save");
   const restarted = startBotEvo(7);
   assert(restarted.level === 1 && restarted.n === 3 && restarted.segments === 0 && restarted.boxes === 0, "start over begins at the first level");
+}
+
+
+function maskOf(p: PieceId): number {
+  return PIECE_SOCKETS[p];
+}
+function pop(m: number): number {
+  return ((m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1));
+}
+/** after is before plus exactly one connector (or unchanged at 4). */
+function isOneMore(before: PieceId, after: PieceId): boolean {
+  const b = maskOf(before);
+  const a = maskOf(after);
+  if (pop(b) === 4) return a === b;
+  return (a & b) === b && pop(a) === pop(b) + 1;
+}
+function isUpgradeOrSame(before: PieceId[], after: PieceId[]): boolean {
+  return before.length === after.length && before.every((b, i) => isOneMore(b, after[i]!));
+}
+/** Indices of the before-queue whose bot changed across a land. */
+function upgradedIndices(before: BotState, after: BotState): number[] {
+  const out: number[] = [];
+  const now = [after.current, ...after.queue.slice(0, BOT_QUEUE - 1)];
+  for (let i = 0; i < BOT_QUEUE; i++) {
+    if (now[i] !== before.queue[i]) {
+      assert(isOneMore(before.queue[i]!, now[i]!), `queue[${i}] gained exactly one connector`);
+      out.push(i);
+    }
+  }
+  return out;
+}
+const I6: PieceId[] = ["i", "i", "i", "i", "i", "i"];
+
+// ---- #363 queue mutations ----
+{
+  assert(clearUpgradeReward(4, 4) === 1, "reward: connect 4 on a 4 level -> 1");
+  assert(clearUpgradeReward(5, 4) === 2, "reward: connect 5 on a 4 level -> 2");
+  assert(clearUpgradeReward(7, 4) === 3, "reward: connect 7 on a 4 level -> 3");
+  assert(clearUpgradeReward(12, 3) === 3, "reward capped at 3");
+  let r = 5;
+  for (const id of PIECE_IDS) {
+    const up = addConnector(id, r);
+    r = up.rng;
+    assert(socketCount(id) === 4 ? up.piece === id : isOneMore(id, up.piece), `addConnector ${id}`);
+  }
+}
+{
+  // normal clear: exactly one queued bot, from the next 3
+  for (let seed = 1; seed <= 30; seed++) {
+    let s = startBotEvoAt(3, seed);
+    const q = I6.slice();
+    s = { ...s, grid: s.grid.map((r) => r.slice()), queue: q, current: "plus" };
+    s.grid[BOT_ROWS - 1]![0] = "plus";
+    s.grid[BOT_ROWS - 1]![1] = "plus";
+    const after = hardDrop(aimColumn(s, 2));
+    const ch = upgradedIndices(s, after);
+    assert(ch.length === 1 && ch[0]! <= 2, `normal clear upgrades 1 bot in the next 3 (seed ${seed})`);
+    assert(after.justUpgraded.length === (ch[0] === 0 ? 0 : 1), "justUpgraded lists queued upgrades (index 0 is now falling)");
+  }
+}
+function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before: BotState; after: BotState } {
+  let s = startBotEvoAt(n, seed);
+  s = { ...s, grid: s.grid.map((r) => r.slice()), queue: queue.slice(), current: "plus" };
+  const bottom = BOT_ROWS - 1;
+  for (let c = 0; c < n - 1; c++) s.grid[bottom]![c] = "plus";
+  let rest = size - n;
+  for (let r = bottom - 1; rest > 0; r--) {
+    for (let c = 0; c < n - 1 && rest > 0; c++, rest--) s.grid[r]![c] = "plus";
+  }
+  return { before: s, after: hardDrop(aimColumn(s, n - 1)) };
+}
+{
+  for (let seed = 1; seed <= 20; seed++) {
+    const b = land(4, 5, I6, seed);
+    assert(upgradedIndices(b.before, b.after).length === 2, "over-clear 5 on connect 4 upgrades 2");
+    const c = land(4, 7, I6, seed);
+    const idx = upgradedIndices(c.before, c.after);
+    assert(idx.length === 3 && new Set(idx).size === 3, "over-clear 7 on connect 4 upgrades 3 (cap), none twice");
+    assert(idx.every((i) => i <= 2), "reward of 3 fits in the next 3");
+  }
+}
+{
+  // next 3 ineligible -> spill to 3-5; 4-connector bots skipped
+  for (let seed = 1; seed <= 20; seed++) {
+    const a = land(3, 3, ["plus", "plus", "plus", "i", "i", "i"], seed);
+    const ia = upgradedIndices(a.before, a.after);
+    assert(ia.length === 1 && ia[0]! >= 3, "ineligible next 3 spill to indices 3-5");
+    const b = land(3, 3, ["plus", "i", "plus", "i", "i", "i"], seed);
+    assert(upgradedIndices(b.before, b.after).join() === "1", "4-connector bots skipped, only eligible next-3 bot");
+    const c = land(4, 7, ["i", "plus", "plus", "i", "i", "i"], seed);
+    const ic = upgradedIndices(c.before, c.after);
+    assert(ic.length === 3 && ic[0] === 0 && ic.slice(1).every((i) => i >= 3), "reward 3: next-3 first, rest spill to 3-5");
+    const d = land(4, 7, ["plus", "plus", "plus", "plus", "plus", "i"], seed);
+    assert(upgradedIndices(d.before, d.after).join() === "5", "remainder dropped past eligible bots");
+    const e = land(3, 3, ["plus", "plus", "plus", "plus", "plus", "plus"], seed);
+    assert(upgradedIndices(e.before, e.after).length === 0, "all 4-connector queue: reward dropped");
+  }
+}
+{
+  // determinism
+  const a = land(4, 5, I6, 9);
+  const b = land(4, 5, I6, 9);
+  assert(a.after.queue.join() === b.after.queue.join() && a.after.rng === b.after.rng, "same seed, same upgrades");
+}
+{
+  // board untouched: survivors keep their shape
+  let s = startBotEvoAt(4, 3);
+  s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice(), current: "dash" };
+  const bottom = BOT_ROWS - 1;
+  s.grid[bottom]![0] = "dash";
+  s.grid[bottom]![1] = "dash";
+  s.grid[bottom]![3] = "dash";
+  s.grid[bottom - 1]![0] = "i";
+  s.grid[bottom - 1]![3] = "t-n";
+  const after = hardDrop(aimColumn(s, 2));
+  assert(after.justMorphed.length === 4, "four dashes cleared");
+  assert(after.grid[bottom]![0] === "i" && after.grid[bottom]![3] === "t-n", "board bots keep their shape");
+  assert(after.grid.flat().filter(Boolean).length === 2, "no other board bot changed or appeared");
+}
+{
+  // widening bar: 2x reward
+  const mk = (bars: number, size: number): { before: BotState; after: BotState } => {
+    const w = land(3, size, I6, 4);
+    const s = { ...w.before, barsCompletedThisStage: bars };
+    s.segments = quotaForState(s) - 1;
+    return { before: s, after: hardDrop(aimColumn(s, 2)) };
+  };
+  const plain = mk(0, 3);
+  assert(!plain.after.pendingWiden && plain.after.n === 3, "first bar does not widen");
+  assert(upgradedIndices(plain.before, plain.after).length === 1, "non-widening fill: reward stays 1");
+  const wide = mk(1, 3);
+  assert(wide.after.n === 4, "second bar widens");
+  assert(upgradedIndices(wide.before, wide.after).length === 2, "widening fill: target clear upgrades 2");
+  const big = mk(1, 5);
+  assert(upgradedIndices(big.before, big.after).length === 6, "widening fill: reward 3 doubles to 6 (needs 6 eligible)");
+  const few = land(3, 5, ["plus", "plus", "plus", "i", "i", "plus"], 4);
+  few.before.barsCompletedThisStage = 1;
+  few.before.segments = quotaForState(few.before) - 1;
+  const fewAfter = hardDrop(aimColumn(few.before, 2));
+  assert(upgradedIndices(few.before, fewAfter).length === 2, "widening reward limited to eligible bots");
+}
+{
+  // battery-fill recycle: +1 per recycled bot, never above 4
+  let s = startBotEvoAt(4, 6);
+  s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice() };
+  const bottom = BOT_ROWS - 1;
+  s.grid[bottom]![0] = "plus";
+  s.grid[bottom]![1] = "i";
+  s.grid[bottom]![2] = "l-ne";
+  const r = recycleBottomRow(s);
+  assert(r.queue[1] === "plus", "recycled plus stays at 4 connectors");
+  assert(isOneMore("i", r.queue[2]!) && r.queue[2] !== "i", "recycled bot gains one connector");
+  assert(isOneMore("l-ne", r.queue[3]!) && socketCount(r.queue[3]!) === 3, "recycled corner becomes a T");
+  assert(r.queue.slice(4).join() === "i,i", "older queue tail is not upgraded");
+  assert(r.justRecycled[1]!.upgradedTo === r.queue[2], "FX knows the upgraded shape");
+  assert(r.justUpgraded.join() === "2,3", "recycle reports upgraded queue slots");
+  assert(r.queue.every((p) => socketCount(p) <= 4), "never above 4");
 }
 
 if (failed) {
