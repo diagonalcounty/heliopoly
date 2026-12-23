@@ -1,3 +1,13 @@
+import {
+  BOTEVO_GROW_TOTAL_MS,
+  botEvoGrowActive,
+  botEvoGrowResumeDelay,
+  clearBotEvoGrow,
+  newBotEvoGrowState,
+  startBotEvoFallingGrow,
+  startBotEvoQueueGrow,
+  syncBotEvoGrow,
+} from "./lab/botEvoGrow";
 import { heuristicAI } from "./core/agents";
 import { cue } from "./audio";
 import { installAudioUnlock, unlockAudio } from "./audio/sfx";
@@ -2841,6 +2851,7 @@ function showBotEvoResumeGate(): void {
   clearBotEvoRecycleTimer();
   botEvoFaces.stop();
   botEvoState = null;
+  clearBotEvoGrow(botEvoGrow);
   botEvoPaused = false;
   botEvoAwaitingStageAck = false;
   botEvoAckedN = null;
@@ -2884,6 +2895,7 @@ function resumeBotEvo(save: BotEvoSave): void {
   botEvoRecycleFlying = false;
   botEvoFxEl.replaceChildren();
   botEvoState = save.state;
+  clearBotEvoGrow(botEvoGrow);
   hideBotEvoResumeGate();
   if (botEvoState.phase === "lost") {
     botEvoPaused = false;
@@ -3004,7 +3016,10 @@ let botEvoUpgradeFalling = false;
 /** spawnSeq of the falling bot that was upgraded; ring only shows on it. */
 let botEvoUpgradeFallingSeq = -1;
 
+const botEvoGrow = newBotEvoGrowState();
+
 function clearBotEvoFallingUpgrade(): void {
+  botEvoGrow.falling = null;
   botEvoUpgradeFalling = false;
   botEvoUpgradeFallingSeq = -1;
   botEvoGridEl
@@ -3017,7 +3032,11 @@ function clearBotEvoFallingUpgrade(): void {
  * out of the body (#365). Applied to the live DOM at FX time (never replayed
  * by later re-renders, which draw arms at full size).
  */
-function growBotEvoArms(root: Element | null, mask: number): void {
+function growBotEvoArms(
+  root: Element | null,
+  mask: number,
+  resumeDelayMs?: number,
+): void {
   if (!root || !mask) return;
   const names: [number, string][] = [
     [DIR_N, "N"],
@@ -3027,9 +3046,15 @@ function growBotEvoArms(root: Element | null, mask: number): void {
   ];
   for (const [bit, name] of names) {
     if ((mask & bit) === 0) continue;
-    root
-      .querySelector(`.botevo-arm[data-dir="${name}"]`)
-      ?.classList.add("is-growing");
+    const arm = root.querySelector<SVGElement>(
+      `.botevo-arm[data-dir="${name}"]`,
+    );
+    if (!arm) continue;
+    arm.classList.add("is-growing");
+    // Mid-grow rebuild (#367): continue from the exact position.
+    if (resumeDelayMs !== undefined) {
+      arm.style.animationDelay = `${resumeDelayMs}ms`;
+    }
   }
 }
 
@@ -3057,7 +3082,12 @@ function playBotEvoUpgradeFx(
     .map((i) => slotEls[i])
     .filter((el): el is HTMLElement => !!el);
   for (const el of targets) el.classList.add("is-upgraded");
-  slots.forEach((i) => growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0));
+  const t0 = performance.now();
+  const track = !botEvoReducedMotion();
+  slots.forEach((i) => {
+    growBotEvoArms(slotEls[i] ?? null, slotArms[i] ?? 0);
+    if (track) startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
+  });
   const fallingEl = fallingUpgraded
     ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
     : null;
@@ -3066,6 +3096,14 @@ function playBotEvoUpgradeFx(
     botEvoUpgradeFallingSeq = botEvoState?.spawnSeq ?? -1;
     fallingEl.classList.add("is-upgraded");
     growBotEvoArms(fallingEl, fallingArms);
+    if (track) {
+      startBotEvoFallingGrow(
+        botEvoGrow,
+        botEvoUpgradeFallingSeq,
+        fallingArms,
+        t0,
+      );
+    }
   }
   cue("botUpgrade");
   if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
@@ -3076,8 +3114,8 @@ function playBotEvoUpgradeFx(
       .forEach((el) => el.classList.remove("is-upgraded"));
     clearBotEvoFallingUpgrade();
     document.querySelectorAll(".botevo-spark").forEach((el) => el.remove());
-  }, BOTEVO_UPGRADE_MS + 80);
-  if (botEvoReducedMotion()) return;
+  }, (track ? BOTEVO_GROW_TOTAL_MS : BOTEVO_UPGRADE_MS) + 80);
+  if (!track) return;
   const cells: DOMRect[] = [];
   for (const k of keys) {
     const [rs, cs] = k.split(",");
@@ -3410,6 +3448,9 @@ function renderBotEvo(): void {
   const newLand = new Set<string>();
   for (const k of occ) if (!botEvoPrevOcc.has(k)) newLand.add(k);
 
+  const growAfterAppend: [HTMLElement, number, number][] = [];
+  const renderNow = performance.now();
+  syncBotEvoGrow(botEvoGrow, botEvoState.spawnSeq, renderNow);
   botEvoFaceHosts = [];
   botEvoGridEl.replaceChildren();
   for (let r = 0; r < BOT_ROWS; r++) {
@@ -3432,6 +3473,16 @@ function renderBotEvo(): void {
         botEvoState.spawnSeq === botEvoUpgradeFallingSeq
       ) {
         btn.classList.add("is-upgraded");
+      }
+      const fg = botEvoGrow.falling;
+      if (
+        falling &&
+        fg &&
+        botEvoState.phase === "falling" &&
+        fg.seq === botEvoState.spawnSeq &&
+        botEvoGrowActive(fg, renderNow)
+      ) {
+        growAfterAppend.push([btn, fg.mask, fg.start]);
       }
       if (morphing) btn.classList.add("is-morph");
       if (newLand.has(`${r},${c}`)) btn.classList.add("is-land");
@@ -3488,6 +3539,11 @@ function renderBotEvo(): void {
           renderBotEvo();
         });
       }
+      for (const [el, mask, start] of growAfterAppend) {
+        if (el === btn) {
+          growBotEvoArms(btn, mask, botEvoGrowResumeDelay(start, renderNow));
+        }
+      }
       botEvoGridEl.appendChild(btn);
     }
   }
@@ -3529,6 +3585,11 @@ function renderBotEvo(): void {
         face,
         morphing: false,
       });
+    }
+    const qg = botEvoGrow.queue.get(index);
+    if (!hideRecycled && qg && botEvoGrowActive(qg, renderNow)) {
+      slot.classList.add("is-upgraded", "is-resumed");
+      growBotEvoArms(slot, qg.mask, botEvoGrowResumeDelay(qg.start, renderNow));
     }
     botEvoQueueEl.appendChild(slot);
   });
@@ -3593,6 +3654,7 @@ function showBotEvoIntro(): void {
   botEvoRecyclePending = [];
   botEvoRecycleFlying = false;
   botEvoState = null;
+  clearBotEvoGrow(botEvoGrow);
   hideBotEvoResumeGate();
   paintBotEvoStageCard(3, false);
   botEvoIntroEl.classList.remove("hidden");
@@ -3613,6 +3675,7 @@ function startBotEvoPlay(): void {
   botEvoPrevOcc = new Set();
   botEvoPrevJoins = new Set();
   botEvoState = startBotEvo();
+  clearBotEvoGrow(botEvoGrow);
   botEvoAckedN = botEvoState.n;
   botEvoBarView = { level: 1, segments: 0, boxes: 0, quota: 3 };
   hideBotEvoResumeGate();
@@ -3650,6 +3713,7 @@ function closeBotEvo(): void {
   botEvoRoot.classList.add("hidden");
   botEvoRoot.setAttribute("aria-hidden", "true");
   botEvoState = null;
+  clearBotEvoGrow(botEvoGrow);
   noteArcadeSessionExit();
   clearHandbookOpenIfIdle();
 }
