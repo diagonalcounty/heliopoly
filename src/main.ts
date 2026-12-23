@@ -2947,7 +2947,9 @@ function armBotEvoTimer(pauseMs?: number): void {
       clearBotEvoTimer();
       return;
     }
+    const prev = botEvoState;
     botEvoState = tick(botEvoState);
+    if (botEvoFallingReplaced(prev, botEvoState)) clearBotEvoFallingUpgrade();
     renderBotEvo();
     afterBotEvoLand();
   }, wait);
@@ -3008,6 +3010,11 @@ function clearBotEvoFallingUpgrade(): void {
   botEvoGridEl
     .querySelectorAll(".botevo-cell.is-upgraded")
     .forEach((el) => el.classList.remove("is-upgraded"));
+}
+
+/** Landing (new grid object) or loss means the falling bot was replaced. */
+function botEvoFallingReplaced(prev: BotState, next: BotState): boolean {
+  return next.grid !== prev.grid || next.phase !== "falling";
 }
 
 function botEvoReducedMotion(): boolean {
@@ -3728,7 +3735,9 @@ function botEvoDrop(): void {
   ) {
     return;
   }
+  const prev = botEvoState;
   botEvoState = hardDrop(botEvoState);
+  if (botEvoFallingReplaced(prev, botEvoState)) clearBotEvoFallingUpgrade();
   cue("botDrop", "tap");
   renderBotEvo();
   afterBotEvoLand();
