@@ -5612,6 +5612,9 @@ function getStarField(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
+/** Set once the travel dice exist (#378); avoids a TDZ on early redraws. */
+let diceReposition: (() => void) | null = null;
+
 function drawBoard(): void {
   const w = canvas.width;
   const h = canvas.height;
@@ -5629,6 +5632,8 @@ function drawBoard(): void {
   ctx.translate(-cam.cx, -cam.cy);
   drawBoardScene(w, h);
   ctx.restore();
+  // Dice follow the live camera (#378) so a glide never drifts them onto the rocket.
+  diceReposition?.();
 }
 
 function drawBoardScene(w: number, h: number): void {
@@ -6010,6 +6015,8 @@ const travelDice = createTravelDice({
       .map((q) => rel(document.querySelector(q)))
       .filter((r): r is Rect => r !== null);
     let rocket: { x: number; y: number } | null = null;
+    let scale = 1;
+    let rockets = 1;
     const cur = state ? currentPlayer(state) : null;
     if (cur && lastProject) {
       const node = lastProject.board.nodes[shipNodeId(cur.id, cur.position)];
@@ -6020,15 +6027,22 @@ const travelDice = createTravelDice({
           ? boardToScreen(cam, bp.x, bp.y, canvas.width, canvas.height)
           : bp;
         const cr = canvas.getBoundingClientRect();
+        const css = cr.width / canvas.width;
         rocket = {
-          x: cr.left - sr.left + cp.x * (cr.width / canvas.width),
+          x: cr.left - sr.left + cp.x * css,
           y: cr.top - sr.top + cp.y * (cr.height / canvas.height),
         };
+        scale = css * (cam ? cam.zoom : 1);
+        rockets = state!.players.filter(
+          (q) => !q.eliminated && shipNodeId(q.id, q.position) === shipNodeId(cur.id, cur.position),
+        ).length;
       }
     }
     return {
       stage: { w: sr.width, h: sr.height },
       rocket,
+      scale,
+      rockets,
       phonePortrait: !!window.matchMedia?.(
         "(max-width: 420px) and (orientation: portrait)",
       ).matches,
@@ -6036,6 +6050,9 @@ const travelDice = createTravelDice({
     };
   },
 });
+diceReposition = () => {
+  if (travelDice.active()) travelDice.reposition();
+};
 const boardModeToggle = document.getElementById(
   "board-mode-toggle",
 ) as HTMLInputElement | null;

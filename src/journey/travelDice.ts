@@ -14,7 +14,7 @@ export interface Rect {
 }
 
 /** Overlay footprint (two 52px dice + gap + total chip), CSS px. */
-export const DICE_BOX = { w: 168, h: 76 } as const;
+export const DICE_BOX = { w: 172, h: 56 } as const;
 const MARGIN = 6;
 
 export function rectsIntersect(a: Rect, b: Rect): boolean {
@@ -30,19 +30,41 @@ export function insideRect(inner: Rect, outer: Rect): boolean {
   );
 }
 
-/** Box around a rocket token + its label, in stage CSS px. */
-export function rocketBox(c: { x: number; y: number }): Rect {
-  return { x: c.x - 34, y: c.y - 26, w: 68, h: 74 };
+/**
+ * Exclusion box around the active rocket's node, in stage CSS px: the whole
+ * shared-node rocket cluster (ring radius 18 board px + token) plus the
+ * planet/rocket label under the node. `scale` = camera zoom * canvas->CSS
+ * ratio, so the box tracks what is actually drawn.
+ */
+export function rocketBox(
+  c: { x: number; y: number },
+  scale = 1,
+  rockets = 1,
+): Rect {
+  const s = Math.max(0.9, scale);
+  const ring = rockets > 1 ? 18 : 0;
+  const halfW = (Math.max(ring + 24, 28) + (rockets > 1 ? 16 : 6)) * s;
+  // Planet/rocket label hangs under the node; keep clear of its full width.
+  const labelHalfW = 52 * s;
+  const w = Math.max(halfW, labelHalfW) * 2;
+  const up = (ring + 28) * s;
+  const down = (ring + 62) * s;
+  return { x: c.x - w / 2, y: c.y - up, w, h: up + down };
 }
 
 export interface PlaceInput {
   stage: { w: number; h: number };
   /** Active rocket centre in stage CSS px (null → top-center only). */
   rocket: { x: number; y: number } | null;
+  /** Camera zoom * canvas->CSS scale at the rocket (default 1). */
+  scale?: number;
+  /** Rockets sharing the active node (default 1). */
+  rockets?: number;
   /** Phone portrait: dice go top-center of the stage. */
   phonePortrait: boolean;
   /** Stage-relative rects the dice must not cover (chips, buttons, telemetry). */
   avoid: Rect[];
+  /** Measured overlay size (dice + gap + total chip). */
   box?: { w: number; h: number };
 }
 
@@ -54,46 +76,80 @@ function clampIn(r: Rect, stage: { w: number; h: number }): Rect {
   };
 }
 
+function overlapArea(a: Rect, b: Rect): number {
+  const x = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const y = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return x > 0 && y > 0 ? x * y : 0;
+}
+
 /**
- * Pick the dice rect (stage CSS px). Candidates are tried in order; the first
- * that is fully inside the stage and clear of the rocket + avoid rects wins.
- * Always returns an in-stage rect (best effort if every candidate collides).
+ * Pick the dice rect (stage CSS px) for the FULL dice + total-chip box.
+ * Rocket/cluster/label exclusion is a hard rule: every candidate is clamped
+ * into the stage first and rejected if the clamped box touches it. Ordered
+ * near candidates are tried (also requiring clear of avoid rects); then a grid
+ * scan picks the closest rocket-clear spot (avoid-clear preferred). Only if no
+ * rocket-clear spot exists at all (absurdly small stage) is the least-overlap
+ * box returned.
  */
 export function placeDice(inp: PlaceInput): Rect {
   const { stage, rocket, phonePortrait, avoid } = inp;
   const { w, h } = inp.box ?? DICE_BOX;
   const stageRect: Rect = { x: 0, y: 0, w: stage.w, h: stage.h };
-  const blockers = [...avoid];
-  if (rocket) blockers.push(rocketBox(rocket));
+  const excl = rocket ? rocketBox(rocket, inp.scale ?? 1, inp.rockets ?? 1) : null;
   const topCenter = { x: (stage.w - w) / 2, y: MARGIN };
   const cands: { x: number; y: number }[] = [];
-  if (phonePortrait || !rocket) {
-    cands.push(topCenter);
-    // Slide down / sideways only if the rocket sits under the top-center slot.
+  if (phonePortrait || !rocket || !excl) {
     for (const dy of [0, 56, 112]) {
       cands.push({ x: topCenter.x, y: MARGIN + dy });
     }
     cands.push({ x: MARGIN, y: MARGIN }, { x: stage.w - w - MARGIN, y: MARGIN });
   } else {
-    const gap = 10;
-    const rb = rocketBox(rocket);
-    // above, below, right, left of the rocket box, then top-center.
+    const gap = 8;
+    const right = excl.x + excl.w + gap;
+    const left = excl.x - w - gap;
+    const below = excl.y + excl.h + gap;
+    const above = excl.y - h - gap;
+    const midY = rocket.y - h / 2;
     cands.push(
-      { x: rocket.x - w / 2, y: rb.y - h - gap },
-      { x: rocket.x - w / 2, y: rb.y + rb.h + gap },
-      { x: rb.x + rb.w + gap, y: rocket.y - h / 2 },
-      { x: rb.x - w - gap, y: rocket.y - h / 2 },
+      { x: right, y: below },
+      { x: left, y: below },
+      { x: right, y: midY },
+      { x: left, y: midY },
+      { x: rocket.x - w / 2, y: below },
+      { x: right, y: above },
+      { x: left, y: above },
+      { x: rocket.x - w / 2, y: above },
       topCenter,
     );
   }
-  let fallback: Rect | null = null;
+  const hitsRocket = (r: Rect): boolean => !!excl && rectsIntersect(r, excl);
+  const hitsAvoid = (r: Rect): boolean => avoid.some((b) => rectsIntersect(r, b));
   for (const c of cands) {
     const r = clampIn({ x: c.x, y: c.y, w, h }, stage);
     if (!insideRect(r, stageRect)) continue;
-    fallback ??= r;
-    if (!blockers.some((b) => rectsIntersect(r, b))) return r;
+    if (!hitsRocket(r) && !hitsAvoid(r)) return r;
   }
-  return fallback ?? clampIn({ x: 0, y: 0, w, h }, stage);
+  // Grid scan: rocket-clear is mandatory; prefer avoid-clear, then closest.
+  const cx = rocket ? rocket.x : stage.w / 2;
+  const cy = rocket ? rocket.y : MARGIN;
+  let best: { r: Rect; score: number } | null = null;
+  let least: { r: Rect; area: number } | null = null;
+  const step = 12;
+  for (let y = MARGIN; y <= stage.h - h - MARGIN + 0.01; y += step) {
+    for (let x = MARGIN; x <= stage.w - w - MARGIN + 0.01; x += step) {
+      const r: Rect = { x, y, w, h };
+      if (excl && overlapArea(r, excl) > 0) {
+        const a = overlapArea(r, excl);
+        if (!least || a < least.area) least = { r, area: a };
+        continue;
+      }
+      const d = Math.hypot(x + w / 2 - cx, y + h / 2 - cy);
+      const score = d + (hitsAvoid(r) ? 1e6 : 0);
+      if (!best || score < best.score) best = { r, score };
+    }
+  }
+  if (best) return best.r;
+  return least?.r ?? clampIn({ x: 0, y: 0, w, h }, stage);
 }
 
 // ---------------------------------------------------------------------------
@@ -154,6 +210,8 @@ export interface TravelDice {
   show(final: { d1: number; d2: number; total: number }): Promise<void>;
   /** Snap to final faces now (move is starting). Overlay stays, then clears. */
   settleNow(): void;
+  /** Re-anchor to the live camera/rocket (call on camera/redraw while active). */
+  reposition(): void;
   /** Remove the overlay immediately (mode off, new turn, ...). */
   clear(): void;
   active(): boolean;
@@ -166,6 +224,20 @@ export function createTravelDice(deps: TravelDiceDeps): TravelDice {
   let finalRoll: { d1: number; d2: number; total: number } | null = null;
   let els: { a: HTMLElement; b: HTMLElement } | null = null;
   let settled = true;
+  let measured: { w: number; h: number } | null = null;
+
+  function applyRect(r: Rect): void {
+    if (!root) return;
+    root.style.left = `${r.x}px`;
+    root.style.top = `${r.y}px`;
+  }
+
+  function reposition(): void {
+    if (!root) return;
+    const inp = deps.place();
+    if (!inp) return;
+    applyRect(placeDice({ ...inp, box: measured ?? undefined }));
+  }
 
   function clear(): void {
     gen++;
@@ -176,6 +248,7 @@ export function createTravelDice(deps: TravelDiceDeps): TravelDice {
     els = null;
     finalRoll = null;
     settled = true;
+    measured = null;
   }
 
   function settleNow(): void {
@@ -192,14 +265,9 @@ export function createTravelDice(deps: TravelDiceDeps): TravelDice {
     if (!inp) return;
     const my = ++gen;
     const plan = deps.plan();
-    const r = placeDice(inp);
     root = document.createElement("div");
     root.className = "travel-dice";
     root.setAttribute("aria-hidden", "true");
-    root.style.left = `${r.x}px`;
-    root.style.top = `${r.y}px`;
-    root.style.width = `${r.w}px`;
-    root.style.height = `${r.h}px`;
     root.style.setProperty("--travel-dice-fade", `${plan.fadeMs}ms`);
     if (!plan.tumble && plan.fadeMs > 0) root.classList.add("fade");
     const a = document.createElement("div");
@@ -209,7 +277,14 @@ export function createTravelDice(deps: TravelDiceDeps): TravelDice {
     total.className = "travel-dice-total";
     total.textContent = `= ${final.total}`;
     root.append(a, b, total);
+    root.style.visibility = "hidden";
     deps.stage.appendChild(root);
+    // Measure the real rendered overlay (dice + gap + total chip) and place that.
+    const mw = root.offsetWidth;
+    const mh = root.offsetHeight;
+    measured = mw > 0 && mh > 0 ? { w: mw, h: mh } : { ...DICE_BOX };
+    applyRect(placeDice({ ...inp, box: measured }));
+    root.style.visibility = "";
     els = { a, b };
     finalRoll = final;
     settled = false;
@@ -229,5 +304,5 @@ export function createTravelDice(deps: TravelDiceDeps): TravelDice {
     }
   }
 
-  return { show, settleNow, clear, active: () => root !== null };
+  return { show, settleNow, reposition, clear, active: () => root !== null };
 }

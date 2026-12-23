@@ -66,6 +66,70 @@ const blk: Rect = { x: 275, y: 200, w: 150, h: 90 };
 const dsk = placeDice({ stage: { w: 700, h: 700 }, rocket: { x: 350, y: 350 }, phonePortrait: false, avoid: [blk] });
 ok(!rectsIntersect(dsk, blk), "desktop avoids blocker");
 
+// #378 QC: full dice+total-chip box must never touch the rocket/cluster/label box.
+{
+  const stages: [string, { w: number; h: number }, boolean][] = [
+    ["desktop 1280x800", { w: 900, h: 700 }, false],
+    ["ipad portrait 820x1180", { w: 780, h: 780 }, false],
+    ["ipad landscape 1180x820", { w: 820, h: 700 }, false],
+    ["phone 390x844", { w: 390, h: 390 }, true],
+  ];
+  const boxes = [DICE_BOX, { w: 164, h: 48 }, { w: 190, h: 60 }];
+  for (const [name, st, phone] of stages) {
+    const sr: Rect = { x: 0, y: 0, w: st.w, h: st.h };
+    // Earth near the top edge + assorted spots incl. corners.
+    const spots = [
+      { x: st.w / 2, y: 40 },
+      { x: st.w / 2, y: 20 },
+      { x: st.w * 0.3, y: 60 },
+      { x: st.w * 0.7, y: 60 },
+      { x: 30, y: 30 },
+      { x: st.w - 30, y: 30 },
+      { x: st.w / 2, y: st.h / 2 },
+      { x: st.w / 2, y: st.h - 20 },
+      { x: 20, y: st.h / 2 },
+    ];
+    for (const zoom of [1, 1.4, 1.8, 2.2]) {
+      for (const rockets of [1, 2, 4, 6]) {
+        for (const rk of spots) {
+          for (const box of boxes) {
+            for (const avoid of [[], [{ x: 8, y: st.h - 60, w: 120, h: 50 }]] as Rect[][]) {
+              const scale = zoom * (st.w / 900);
+              const r = placeDice({
+                stage: st, rocket: rk, scale, rockets, phonePortrait: phone, avoid, box,
+              });
+              const ex = rocketBox(rk, scale, rockets);
+              const tag = `${name} z${zoom} n${rockets} @${rk.x},${rk.y}`;
+              ok(r.w === box.w && r.h === box.h, `size kept ${tag}`);
+              ok(!rectsIntersect(r, ex), `no rocket overlap ${tag}`);
+              ok(insideRect(r, sr), `inside stage ${tag}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  // Exclusion scales with zoom and cluster size.
+  const b1 = rocketBox({ x: 100, y: 100 }, 1, 1);
+  const b22 = rocketBox({ x: 100, y: 100 }, 2.2, 1);
+  const b6 = rocketBox({ x: 100, y: 100 }, 1, 6);
+  ok(b22.w > b1.w * 2 && b22.h > b1.h * 2, "box scales with zoom");
+  ok(b6.w > b1.w && b6.h > b1.h, "cluster enlarges box");
+  ok(b1.y + b1.h > 100 + 50, "box covers label below node");
+  // Earth top-center on desktop: dice end up beside/below, not on Earth.
+  const earth = placeDice({
+    stage: { w: 900, h: 700 }, rocket: { x: 450, y: 40 }, scale: 1, rockets: 4,
+    phonePortrait: false, avoid: [],
+  });
+  ok(earth.y > 40 || earth.x + earth.w < 450 || earth.x > 450, "earth start not covered");
+  // Total chip counted: wide box right next to rocket cannot hang over it.
+  const wide = placeDice({
+    stage: { w: 900, h: 700 }, rocket: { x: 450, y: 350 }, scale: 1, rockets: 1,
+    phonePortrait: false, avoid: [], box: { w: 190, h: 60 },
+  });
+  ok(!rectsIntersect(wide, rocketBox({ x: 450, y: 350 }, 1, 1)), "wide box clear");
+}
+
 // box size sanity
 ok(DICE_BOX.w <= 200 && DICE_BOX.h <= 100, "box compact");
 
