@@ -8147,3 +8147,50 @@ html:not(.packaged-app) .support-strip-ios {
 #app:has(.fleet-card.mode-setup) .board-recenter {
   display: none;
 }
+
+/* Enhanced travel dice (#378): reuses .die art; presentation only. */
+.travel-dice {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.travel-dice.fade {
+  animation: travel-dice-fade var(--travel-dice-fade, 140ms) ease-out;
+}
+@keyframes travel-dice-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.travel-dice .die {
+  width: 44px;
+  height: 44px;
+  padding: 6px;
+}
+.travel-dice .die .pip {
+  width: 7px;
+  height: 7px;
+}
+.travel-dice-total {
+  min-width: 44px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(8, 16, 34, 0.85);
+  border: 2px solid #ffc857;
+  color: #ffc857;
+  font-weight: 800;
+  font-size: 1.05rem;
+  text-align: center;
+  opacity: 0.35;
+}
+.travel-dice.settled .travel-dice-total {
+  opacity: 1;
+  box-shadow: 0 0 14px rgba(255, 200, 87, 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .travel-dice .die.rolling { animation: none; }
+}
