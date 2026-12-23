@@ -4,12 +4,10 @@ import {
   botEvoGrowActive,
   botEvoRingActive,
   botEvoRingResumeDelay,
-  startBotEvoFallingRing,
   startBotEvoQueueRing,
   botEvoGrowResumeDelay,
   clearBotEvoGrow,
   newBotEvoGrowState,
-  startBotEvoFallingGrow,
   startBotEvoQueueGrow,
   syncBotEvoGrow,
 } from "./lab/botEvoGrow";
@@ -3232,11 +3230,9 @@ function launchBotEvoSpark(
 function playBotEvoUpgradeFx(
   keys: string[],
   slots: number[],
-  fallingUpgraded = false,
   slotArms: Record<number, number> = {},
-  fallingArms = 0,
 ): void {
-  if (!slots.length && !fallingUpgraded) return;
+  if (!slots.length) return;
   const slotEls = Array.from(
     botEvoQueueEl.querySelectorAll<HTMLElement>(".botevo-queue-egg"),
   );
@@ -3245,12 +3241,8 @@ function playBotEvoUpgradeFx(
     .filter((el): el is HTMLElement => !!el);
   const t0 = performance.now();
   const track = !botEvoReducedMotion();
-  const fallingEl = fallingUpgraded
-    ? botEvoGridEl.querySelector<HTMLElement>(".botevo-cell.is-falling")
-    : null;
   if (!track) {
     for (const el of targets) el.classList.add("is-upgraded");
-    fallingEl?.classList.add("is-upgraded");
     cue("botUpgrade");
   } else {
     slots.forEach((i) => {
@@ -3259,12 +3251,6 @@ function playBotEvoUpgradeFx(
       startBotEvoQueueGrow(botEvoGrow, i, slotArms[i] ?? 0, t0);
       startBotEvoQueueRing(botEvoGrow, i, t0);
     });
-    if (fallingEl) {
-      const seq = botEvoState?.spawnSeq ?? -1;
-      growBotEvoArms(fallingEl, fallingArms, BOTEVO_IMPACT_MS);
-      startBotEvoFallingGrow(botEvoGrow, seq, fallingArms, t0);
-      startBotEvoFallingRing(botEvoGrow, seq, t0);
-    }
     window.setTimeout(applyBotEvoImpact, BOTEVO_IMPACT_MS);
   }
   if (botEvoUpgradeTimer !== null) window.clearTimeout(botEvoUpgradeTimer);
@@ -3294,9 +3280,6 @@ function playBotEvoUpgradeFx(
     const el = slotEls[i];
     if (el) launchBotEvoSpark(src, botEvoSocketPoint(el, slotArms[i] ?? 0), bar);
   });
-  if (fallingEl) {
-    launchBotEvoSpark(src, botEvoSocketPoint(fallingEl, fallingArms), bar);
-  }
 }
 
 function finishBotEvoRecycle(): void {
@@ -3406,9 +3389,7 @@ function afterBotEvoLand(): void {
     playBotEvoUpgradeFx(
       botEvoState.justMorphed,
       clearSlots,
-      botEvoState.justUpgradedFalling,
       botEvoState.justUpgradedArms,
-      botEvoState.justUpgradedFallingArms,
     );
     clearBotEvoMorphTimer();
     botEvoMorphTimer = window.setTimeout(() => finishBotEvoMorph(), BOTEVO_MORPH_MS);

@@ -174,17 +174,10 @@ export interface BotState {
    */
   justUpgraded: number[];
   /**
-   * True when the bot that became the falling piece this land was itself
-   * upgraded by the clear (pre-shift queue[0]; #363). Transient; not saved.
-   */
-  justUpgradedFalling: boolean;
-  /**
    * Queue index (after the latest land) → bitmask of connector sides newly
    * added on that land (#365). Transient FX hint; not saved.
    */
   justUpgradedArms: Record<number, number>;
-  /** Newly added side bits on the falling bot (#365). Transient; not saved. */
-  justUpgradedFallingArms: number;
   /**
    * Increments each time a new falling bot spawns. Lets the UI tie transient
    * FX to one specific falling bot across gravity steps (#363). Not saved.
@@ -333,9 +326,7 @@ function cloneState(state: BotState): BotState {
     recycleSharp: state.recycleSharp.slice(),
     justRecycled: state.justRecycled.map((r) => ({ ...r })),
     justUpgraded: state.justUpgraded.slice(),
-    justUpgradedFalling: state.justUpgradedFalling,
     justUpgradedArms: { ...state.justUpgradedArms },
-    justUpgradedFallingArms: state.justUpgradedFallingArms,
     spawnSeq: state.spawnSeq,
   };
 }
@@ -421,9 +412,7 @@ export function startBotEvo(seed?: number): BotState {
     pendingPromotions: 0,
     pendingWiden: false,
     justUpgraded: [],
-    justUpgradedFalling: false,
     justUpgradedArms: {},
-    justUpgradedFallingArms: 0,
     spawnSeq: 0,
   };
   startFall(state);
@@ -901,12 +890,12 @@ function recycleBottomRowInPlace(state: BotState): void {
   state.justRecycled = recycled;
   // Recycled bots overwrite slots 1..nRecycled; keep older flags beyond them.
   state.justUpgraded = [
-    ...state.justUpgraded.filter((i) => i > nRecycled),
+    ...state.justUpgraded.filter((i) => i === 0 || i > nRecycled),
     ...upgradedSlots,
   ].sort((a, b) => a - b);
   const arms: Record<number, number> = {};
   for (const [k, v] of Object.entries(state.justUpgradedArms)) {
-    if (Number(k) > nRecycled) arms[Number(k)] = v;
+    if (Number(k) === 0 || Number(k) > nRecycled) arms[Number(k)] = v;
   }
   state.justUpgradedArms = { ...arms, ...upgradedSlotDirs };
 }
@@ -919,9 +908,14 @@ export function clearJustRecycled(state: BotState): BotState {
   return next;
 }
 
-function resolveMorphs(state: BotState): Map<number, number> {
+/**
+ * Resolve clears and return the queue-upgrade rewards earned (one entry per
+ * cleared group). They are applied after spawnNext so the bot that becomes the
+ * falling piece is never mutated by the clear (#381).
+ */
+function resolveMorphs(state: BotState): number[] {
   const flash: string[] = [];
-  const upgraded = new Map<number, number>();
+  const rewards: number[] = [];
   let guard = 0;
   const cellCount = BOT_ROWS * Math.max(gridCols(state.grid), BOT_STAGE_MAX);
   while (guard++ < cellCount) {
@@ -941,9 +935,7 @@ function resolveMorphs(state: BotState): Map<number, number> {
       // A clear that fills a widening bar earns double (#363).
       const mult = !wasWiden && state.pendingWiden ? 2 : 1;
       const reward = clearUpgradeReward(g.length, target) * mult;
-      for (const [i, dir] of upgradeQueued(state, reward)) {
-        upgraded.set(i, (upgraded.get(i) ?? 0) | dir);
-      }
+      rewards.push(reward);
     }
     const grid = cloneGrid(state.grid);
     for (const k of kill) {
@@ -953,7 +945,7 @@ function resolveMorphs(state: BotState): Map<number, number> {
     state.grid = applyColumnGravity(grid);
   }
   state.justMorphed = flash;
-  return upgraded;
+  return rewards;
 }
 
 function startFall(state: BotState): void {
@@ -1026,27 +1018,23 @@ function landFalling(state: BotState): void {
   state.pendingPromotions = 0;
   state.pendingWiden = false;
   state.justUpgraded = [];
-  state.justUpgradedFalling = false;
   state.justUpgradedArms = {};
-  state.justUpgradedFallingArms = 0;
-  const clearUpgrades = resolveMorphs(state);
+  const clearRewards = resolveMorphs(state);
   const promotions = state.pendingPromotions;
   const widen = state.pendingWiden;
   state.pendingPromotions = 0;
   state.pendingWiden = false;
   spawnNext(state);
-  // Queue shifted by one: queue[0] is now the falling bot, which already
-  // carries its upgrade; remaining indices move up one slot.
-  state.justUpgradedFalling = clearUpgrades.has(0);
-  state.justUpgradedFallingArms = clearUpgrades.get(0) ?? 0;
-  state.justUpgraded = [...clearUpgrades.keys()]
-    .map((i) => i - 1)
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b);
-  state.justUpgradedArms = {};
-  for (const [i, dir] of clearUpgrades) {
-    if (i >= 1) state.justUpgradedArms[i - 1] = dir;
+  // Apply clear upgrades to the post-spawn queue only (#381): the falling bot
+  // is never mutated, and indices are visible NEXT slots 0..5.
+  const upgraded = new Map<number, number>();
+  for (const reward of clearRewards) {
+    for (const [i, dir] of upgradeQueued(state, reward)) {
+      upgraded.set(i, (upgraded.get(i) ?? 0) | dir);
+    }
   }
+  state.justUpgraded = [...upgraded.keys()].sort((a, b) => a - b);
+  state.justUpgradedArms = Object.fromEntries(upgraded);
   if (widen) {
     // Skip recycle on the bar that rebuilds (#240 HITL).
     rebuildPlayfield(state);
@@ -1289,9 +1277,7 @@ function parseState(value: unknown): BotState | null {
     pendingPromotions: raw.pendingPromotions,
     pendingWiden: raw.pendingWiden,
     justUpgraded: [],
-    justUpgradedFalling: false,
     justUpgradedArms: {},
-    justUpgradedFallingArms: 0,
     spawnSeq: 0,
   };
 }

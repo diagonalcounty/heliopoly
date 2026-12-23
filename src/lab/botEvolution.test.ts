@@ -815,16 +815,22 @@ function isOneMore(before: PieceId, after: PieceId): boolean {
 function isUpgradeOrSame(before: PieceId[], after: PieceId[]): boolean {
   return before.length === after.length && before.every((b, i) => isOneMore(b, after[i]!));
 }
-/** Indices of the before-queue whose bot changed across a land. */
+/**
+ * Post-spawn queue indices (0..5) upgraded by a land (#381). Post queue[j] was
+ * pre-shift queue[j + 1]; queue[5] is a fresh draw, so it is only reported via
+ * justUpgraded. The falling bot must equal pre-shift queue[0].
+ */
 function upgradedIndices(before: BotState, after: BotState): number[] {
   const out: number[] = [];
-  const now = [after.current, ...after.queue.slice(0, BOT_QUEUE - 1)];
-  for (let i = 0; i < BOT_QUEUE; i++) {
-    if (now[i] !== before.queue[i]) {
-      assert(isOneMore(before.queue[i]!, now[i]!), `queue[${i}] gained exactly one connector`);
-      out.push(i);
+  assert(after.current === before.queue[0], "falling bot is never mutated by the clear");
+  for (let j = 0; j < BOT_QUEUE - 1; j++) {
+    if (after.queue[j] !== before.queue[j + 1]) {
+      assert(isOneMore(before.queue[j + 1]!, after.queue[j]!), `queue[${j}] gained exactly one connector`);
+      out.push(j);
     }
   }
+  if (after.justUpgraded.includes(BOT_QUEUE - 1)) out.push(BOT_QUEUE - 1);
+  assert(out.join() === after.justUpgraded.join(), "justUpgraded matches the bots that grew");
   return out;
 }
 const I6: PieceId[] = ["i", "i", "i", "i", "i", "i"];
@@ -851,28 +857,36 @@ const I6: PieceId[] = ["i", "i", "i", "i", "i", "i"];
     s.grid[BOT_ROWS - 1]![0] = "plus";
     s.grid[BOT_ROWS - 1]![1] = "plus";
     const after = hardDrop(aimColumn(s, 2));
-    const ch = upgradedIndices(s, after);
-    assert(ch.length === 1 && ch[0]! <= 2, `normal clear upgrades 1 bot in the next 3 (seed ${seed})`);
-    assert(after.justUpgraded.length === (ch[0] === 0 ? 0 : 1), "justUpgraded lists queued upgrades (index 0 is now falling)");
-    assert(after.justUpgradedFalling === (ch[0] === 0), `justUpgradedFalling iff pre-shift queue[0] upgraded (seed ${seed})`);
+    // Post-spawn queue[j] was pre-shift queue[j + 1]; queue[5] is a fresh draw.
+    const ch: number[] = [];
+    for (let j = 0; j < BOT_QUEUE - 1; j++) {
+      if (after.queue[j] !== s.queue[j + 1]) {
+        assert(isOneMore(s.queue[j + 1]!, after.queue[j]!), "upgraded bot gained exactly one connector");
+        ch.push(j);
+      }
+    }
+    assert(ch.length === 1 && ch[0]! <= 2, `normal clear upgrades 1 bot among the next 3 visible (seed ${seed})`);
+    assert(after.justUpgraded.join() === ch.join(), "justUpgraded holds the post-spawn queue index");
+    assert(after.current === s.queue[0], `falling bot is never mutated by the clear (seed ${seed})`);
   }
 }
 {
-  // justUpgradedFalling must hit both branches across seeds; no-clear lands stay false
-  let hit = 0;
-  let miss = 0;
+  // The bot promoted to falling (pre-shift queue[0]) is unchanged; upgrades
+  // always land in the visible queue and can hit index 0 (post-spawn).
+  let sawSlot0 = false;
   for (let seed = 1; seed <= 60; seed++) {
     let s = startBotEvoAt(3, seed);
     s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice(), current: "plus" };
     s.grid[BOT_ROWS - 1]![0] = "plus";
     s.grid[BOT_ROWS - 1]![1] = "plus";
     const after = hardDrop(aimColumn(s, 2));
-    if (after.justUpgradedFalling) hit++;
-    else miss++;
+    assert(after.current === I6[0], `falling bot equals pre-shift queue[0] (seed ${seed})`);
+    for (const i of after.justUpgraded) assert(i >= 0 && i <= 5, "justUpgraded index within 0..5");
+    if (after.justUpgraded.includes(0)) sawSlot0 = true;
   }
-  assert(hit > 0 && miss > 0, "justUpgradedFalling is true for some clears and false for others");
+  assert(sawSlot0, "post-spawn queue slot 0 can be upgraded");
   const plain = hardDrop(aimColumn(startBotEvoAt(3, 1), 0));
-  assert(plain.justUpgradedFalling === false, "no clear -> justUpgradedFalling false");
+  assert(plain.justUpgraded.length === 0, "no clear -> no upgrades");
 }
 {
   // spawnSeq (#363): stable across gravity/aim on one falling bot; bumps on the next spawn
@@ -907,18 +921,19 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
 {
   // next 3 ineligible -> spill to 3-5; 4-connector bots skipped
   for (let seed = 1; seed <= 20; seed++) {
-    const a = land(3, 3, ["plus", "plus", "plus", "i", "i", "i"], seed);
+    const a = land(3, 3, ["i", "plus", "plus", "plus", "i", "i"], seed);
     const ia = upgradedIndices(a.before, a.after);
     assert(ia.length === 1 && ia[0]! >= 3, "ineligible next 3 spill to indices 3-5");
-    const b = land(3, 3, ["plus", "i", "plus", "i", "i", "i"], seed);
+    const b = land(3, 3, ["i", "plus", "i", "plus", "i", "i"], seed);
     assert(upgradedIndices(b.before, b.after).join() === "1", "4-connector bots skipped, only eligible next-3 bot");
-    const c = land(4, 7, ["i", "plus", "plus", "i", "i", "i"], seed);
+    const c = land(4, 7, ["i", "i", "plus", "plus", "i", "i"], seed);
     const ic = upgradedIndices(c.before, c.after);
     assert(ic.length === 3 && ic[0] === 0 && ic.slice(1).every((i) => i >= 3), "reward 3: next-3 first, rest spill to 3-5");
     const d = land(4, 7, ["plus", "plus", "plus", "plus", "plus", "i"], seed);
-    assert(upgradedIndices(d.before, d.after).join() === "5", "remainder dropped past eligible bots");
+    const id = upgradedIndices(d.before, d.after);
+    assert(id.length >= 1 && id.length <= 2 && id.every((i) => i >= 4), "remainder dropped past eligible bots");
     const e = land(3, 3, ["plus", "plus", "plus", "plus", "plus", "plus"], seed);
-    assert(upgradedIndices(e.before, e.after).length === 0, "all 4-connector queue: reward dropped");
+    assert(upgradedIndices(e.before, e.after).every((i) => i === 5), "all 4-connector queue: only the fresh draw can upgrade");
   }
 }
 {
@@ -957,7 +972,8 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
   assert(wide.after.n === 4, "second bar widens");
   assert(upgradedIndices(wide.before, wide.after).length === 2, "widening fill: target clear upgrades 2");
   const big = mk(1, 5);
-  assert(upgradedIndices(big.before, big.after).length === 6, "widening fill: reward 3 doubles to 6 (needs 6 eligible)");
+  const bigN = upgradedIndices(big.before, big.after).length;
+  assert(bigN >= 5 && bigN <= 6, "widening fill: reward 3 doubles to 6 (5 queued bots + fresh draw if eligible)");
   const few = land(3, 5, ["plus", "plus", "plus", "i", "i", "plus"], 4);
   few.before.barsCompletedThisStage = 1;
   few.before.segments = quotaForState(few.before) - 1;
@@ -998,8 +1014,7 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
   }
 }
 {
-  // queued bots on a clear + falling case
-  let fallingHit = 0;
+  // queued bots on a clear: arm hints match post-spawn queue
   for (let seed = 1; seed <= 60; seed++) {
     let s = startBotEvoAt(3, seed);
     s = { ...s, grid: s.grid.map((r) => r.slice()), queue: I6.slice(), current: "plus" };
@@ -1012,18 +1027,11 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
       const added = PIECE_SOCKETS[after.queue[i]!] & ~PIECE_SOCKETS.i;
       assert(after.justUpgradedArms[i] === added, `queue[${i}] arm bit is the new connector (seed ${seed})`);
     }
-    if (after.justUpgradedFalling) {
-      fallingHit++;
-      const added = PIECE_SOCKETS[after.current] & ~PIECE_SOCKETS.i;
-      assert(after.justUpgradedFallingArms === added, `falling arm bit is the new connector (seed ${seed})`);
-    } else {
-      assert(after.justUpgradedFallingArms === 0, "no falling arm unless falling was upgraded");
-    }
+    assert(after.current === I6[0], "falling bot never carries an upgrade");
   }
-  assert(fallingHit > 0, "falling-arm case exercised");
   // a later plain land clears the transient hints
   const plain = hardDrop(aimColumn(startBotEvoAt(3, 1), 0));
-  assert(plain.justUpgradedFallingArms === 0 && Object.keys(plain.justUpgradedArms).length === 0, "plain land leaves no arm hints");
+  assert(Object.keys(plain.justUpgradedArms).length === 0, "plain land leaves no arm hints");
 }
 {
   // 4-connector bots can never upgrade or record an arm
@@ -1032,7 +1040,7 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
   s.grid[BOT_ROWS - 1]![0] = "plus";
   s.grid[BOT_ROWS - 1]![1] = "plus";
   const after = hardDrop(aimColumn(s, 2));
-  assert(Object.keys(after.justUpgradedArms).length === 0 && after.justUpgradedFallingArms === 0, "no arm for 4-connector bots");
+  assert(Object.keys(after.justUpgradedArms).every((k) => k === "5"), "no arm for 4-connector bots (only the fresh draw)");
 }
 {
   // recycled bottom-row bots
@@ -1050,6 +1058,11 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
     assert(r.justUpgradedArms[slot] === item.upgradedDir, `queue slot ${slot} arm matches recycle item`);
   }
   assert(r.justUpgradedArms[1] === undefined && r.justUpgradedArms[4] === undefined, "no arm for non-upgraded slots");
+  assert(r.queue[0] === s.queue[0] && r.current === s.current, "recycle never mutates the falling bot or queue[0]");
+  // a clear upgrade on post-spawn slot 0 survives a recycle merge
+  const withClear = { ...s, justUpgraded: [0], justUpgradedArms: { 0: DIR_E } };
+  const merged = recycleBottomRow(withClear);
+  assert(merged.justUpgraded.includes(0) && merged.justUpgradedArms[0] === DIR_E, "recycle keeps the clear's slot-0 flag");
 }
 {
   // not serialized, old saves load
@@ -1061,13 +1074,12 @@ function land(n: 3 | 4, size: number, queue: PieceId[], seed: number): { before:
   };
   const g = startBotEvo(3);
   g.justUpgradedArms = { 1: DIR_E };
-  g.justUpgradedFallingArms = DIR_N;
   writeBotEvoSave(storage, { v: 1, state: g, paused: false, awaitingStageAck: false, ackedN: g.n });
   const raw = mem.get(BOT_EVO_SAVE_KEY)!;
   const saved = JSON.parse(raw).state;
-  assert(Object.keys(saved.justUpgradedArms ?? {}).length === 0 && !saved.justUpgradedFallingArms, "arm hints are not persisted");
+  assert(Object.keys(saved.justUpgradedArms ?? {}).length === 0, "arm hints are not persisted");
   const loaded = readBotEvoSave(storage)!;
-  assert(loaded.state.justUpgradedFallingArms === 0 && Object.keys(loaded.state.justUpgradedArms).length === 0, "loaded save has empty arm hints");
+  assert(Object.keys(loaded.state.justUpgradedArms).length === 0, "loaded save has empty arm hints");
 }
 {
   // SVG marks only the new arm
