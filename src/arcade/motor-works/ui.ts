@@ -26,6 +26,14 @@ import {
   type GaugeDeltas,
 } from "./feedback";
 import {
+  RESTORE_BANNER_COPY,
+  RUD_BOOM_MS,
+  canInspectRemove,
+  partInspectCopy,
+  removeBlockedReason,
+  restoreSpotlightOn,
+} from "./inspect";
+import {
   coachSentence,
   dismissOnboardingSession,
   noteFirstHotFire,
@@ -43,7 +51,6 @@ import {
   ERAS,
   PARTS,
   SPEEDS,
-  canDeletePart,
   canHotFire,
   canPlayCard,
   canResolveEvent,
@@ -202,6 +209,10 @@ export function openMotorWorks(opts: MountOpts): void {
   let deletedPartThisTurn = false;
   let pendingGaugePops: GaugeDeltas | null = null;
   let gaugePopTimer: number | null = null;
+  let inspectedPart: PartId | null = null;
+  let popoverReason: string | null = null;
+  let rudBoom = false;
+  let rudBoomTimer: number | null = null;
   const startQuarterStatus = (forSpeed: GameSpeed) => {
     const n = speedParams(forSpeed).apPerQuarter;
     const moves = n === 1 ? "1 Move" : `${n} Moves`;
@@ -237,6 +248,37 @@ export function openMotorWorks(opts: MountOpts): void {
     clearGaugePopTimer();
     pendingGaugePops = null;
     root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
+  };
+
+  const clearRudBoomTimer = () => {
+    if (rudBoomTimer != null) {
+      window.clearTimeout(rudBoomTimer);
+      rudBoomTimer = null;
+    }
+  };
+
+  const stopRudBoom = () => {
+    clearRudBoomTimer();
+    rudBoom = false;
+  };
+
+  const startRudBoom = () => {
+    stopRudBoom();
+    if (reducedMotion() || paused) {
+      rudBoom = false;
+      return;
+    }
+    rudBoom = true;
+    rudBoomTimer = window.setTimeout(() => {
+      rudBoomTimer = null;
+      rudBoom = false;
+      if (document.body.contains(root)) render();
+    }, RUD_BOOM_MS);
+  };
+
+  const closePopover = () => {
+    inspectedPart = null;
+    popoverReason = null;
   };
 
   const queueGaugePops = (before: typeof state, after: typeof state) => {
@@ -287,6 +329,8 @@ export function openMotorWorks(opts: MountOpts): void {
     abort.abort();
     clearPlumeTimer();
     clearGaugePops();
+    stopRudBoom();
+    closePopover();
     teardownMotorAudio();
     dismissOnboardingSession();
     root.remove();
@@ -330,6 +374,15 @@ export function openMotorWorks(opts: MountOpts): void {
     root.classList.toggle("is-paused", paused);
     root.classList.toggle("is-reduced-motion", reducedMotion());
     root.classList.toggle("is-firing", firing && !paused && !reducedMotion());
+    root.classList.toggle("is-rud", restoreSpotlightOn(state) && screen === "play");
+    root.classList.toggle(
+      "is-rud-boom",
+      rudBoom && !paused && !reducedMotion() && screen === "play",
+    );
+    root.classList.toggle(
+      "is-rud-stamp",
+      restoreSpotlightOn(state) && reducedMotion() && screen === "play",
+    );
     if (screen === "start") renderStart();
     else if (screen === "victory") renderVictory();
     else renderPlay();
@@ -344,6 +397,8 @@ export function openMotorWorks(opts: MountOpts): void {
     deletedPartThisTurn = false;
     firing = false;
     clearGaugePops();
+    stopRudBoom();
+    closePopover();
     status = "Tap a card or a spare part. Hot-Fire ends the quarter.";
     render();
   };
@@ -531,19 +586,27 @@ export function openMotorWorks(opts: MountOpts): void {
                 const deleted = state.deletedParts.includes(part.id);
                 const kind = part.optional ? "optional spare" : "required";
                 const coachDelete = step === "delete" && part.optional && !deleted;
-                return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""}"
+                const inspected = inspectedPart === part.id;
+                return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""} ${inspected ? "is-inspected" : ""}"
                   data-part="${part.id}"
                   style="left:${pos.x}%;top:${pos.y}%"
                   aria-label="${part.id} ${part.name}, ${kind}${deleted ? ", deleted" : ""}"
-                  ${deleted || !canDeletePart(state, part.id) ? "disabled" : ""}>
+                  aria-expanded="${inspected ? "true" : "false"}"
+                  aria-controls="mw-part-popover">
                   <span class="mw-node-num">${part.id}</span>
                   ${deleted ? `<span class="mw-del">DEL</span>` : ""}
                 </button>`;
               }).join("")}
               <div class="mw-plume" aria-hidden="true"></div>
+              ${rudFxHtml()}
             </div>
+            ${
+              restoreSpotlightOn(state) && reducedMotion()
+                ? `<p class="mw-rud-stamp" id="mw-rud-stamp">RUD</p>`
+                : ""
+            }
           </div>
-          <p class="mw-hint">Tap a numbered part. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
+          <p class="mw-hint">Tap a numbered part to look at it. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
         </div>
         ${
           step
@@ -564,11 +627,21 @@ export function openMotorWorks(opts: MountOpts): void {
             })
             .join("")}
         </div>
-        <button type="button" class="mw-primary mw-cta ${step === "hotfire" ? "is-coach" : ""}" id="mw-cta" ${
-          ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
-        }>
-          ${ctaRestore ? "Restore Part" : "Hot-Fire"}
-        </button>
+        <div class="mw-action-dock">
+          ${
+            restoreSpotlightOn(state)
+              ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
+              : ""
+          }
+          <button type="button" class="mw-primary mw-cta ${step === "hotfire" ? "is-coach" : ""} ${
+            ctaRestore ? "is-restore" : ""
+          }" id="mw-cta" ${
+            ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
+          }>
+            ${ctaRestore ? "Restore Part" : "Hot-Fire"}
+          </button>
+        </div>
+        ${partPopoverHtml()}
         ${eventCardHtml()}
       </div>
     `;
@@ -612,34 +685,18 @@ export function openMotorWorks(opts: MountOpts): void {
     root.querySelectorAll<HTMLButtonElement>("[data-part]").forEach((btn) => {
       btn.addEventListener(
         "click",
-        () => {
+        (ev) => {
+          ev.stopPropagation();
           unlockMotorAudio();
           const id = Number(btn.dataset.part) as PartId;
-          const part = partById(id);
-          const before = state;
-          const next = deletePart(state, id);
-          if (next === state) {
-            status = "You can delete up to 3 parts this era, and you need a Move.";
-          } else if (!part.optional) {
-            queueGaugePops(before, next);
-            state = next;
-            deletedPartThisTurn = true;
-            playMotorCue("partDelete");
-            motorHaptic("partDelete");
-            status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
-          } else {
-            queueGaugePops(before, next);
-            state = next;
-            deletedPartThisTurn = true;
-            playMotorCue("partDelete");
-            motorHaptic("partDelete");
-            status = `Deleted the ${part.name}. Later builds this era go faster.`;
-          }
+          inspectedPart = id;
+          popoverReason = removeBlockedReason(state, id);
           render();
         },
         { signal },
       );
     });
+    bindPartPopover();
     root.querySelector("#mw-cta")!.addEventListener(
       "click",
       () => {
@@ -650,6 +707,8 @@ export function openMotorWorks(opts: MountOpts): void {
           if (next !== state) {
             queueGaugePops(before, next);
             state = next;
+            stopRudBoom();
+            closePopover();
             status = "Part restored. Reliability is back up. You can Hot-Fire again.";
           }
           render();
@@ -671,6 +730,8 @@ export function openMotorWorks(opts: MountOpts): void {
         deletedPartThisTurn = false;
         if (didRud) {
           playMotorCue("rud");
+          startRudBoom();
+          closePopover();
           status = "RUD — Rapid Unscheduled Disassembly. The motor broke on the stand. Restore Part.";
         } else {
           playMotorCue("hotFire");
@@ -708,6 +769,125 @@ export function openMotorWorks(opts: MountOpts): void {
       },
       { signal },
     );
+  };
+
+  const rudFxHtml = () => {
+    if (!rudBoom || reducedMotion() || paused) return "";
+    return `<div class="mw-rud-fx" id="mw-rud-fx" aria-hidden="true">
+      <div class="mw-rud-flash"></div>
+      <div class="mw-rud-shock"></div>
+      <svg class="mw-rud-sparks" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <g fill="none" stroke="#ffe7a8" stroke-width="0.7">
+          <path d="M50 48 L38 22"/>
+          <path d="M50 48 L64 18"/>
+          <path d="M50 48 L78 36"/>
+          <path d="M50 48 L82 58"/>
+          <path d="M50 48 L70 78"/>
+          <path d="M50 48 L28 74"/>
+          <path d="M50 48 L18 52"/>
+          <path d="M50 48 L22 30"/>
+        </g>
+        <g fill="#6ec8ff">
+          <circle cx="36" cy="28" r="1.1"/>
+          <circle cx="68" cy="24" r="0.9"/>
+          <circle cx="76" cy="50" r="1.2"/>
+          <circle cx="62" cy="72" r="1"/>
+          <circle cx="30" cy="66" r="0.8"/>
+          <circle cx="24" cy="40" r="1"/>
+        </g>
+      </svg>
+    </div>`;
+  };
+
+  const partPopoverHtml = () => {
+    if (inspectedPart == null) return "";
+    const copy = partInspectCopy(inspectedPart);
+    if (!copy) return "";
+    const blocked = !canInspectRemove(state, inspectedPart);
+    const reason = popoverReason ?? removeBlockedReason(state, inspectedPart);
+    return `<div class="mw-part-popover" id="mw-part-popover" role="dialog" aria-modal="true" aria-labelledby="mw-part-popover-title">
+      <div class="mw-part-popover-card">
+        <p class="mw-part-kicker" id="mw-part-popover-title">${copy.title}</p>
+        <p class="mw-part-badge ${copy.badge === "SPARE" ? "is-spare" : "is-required"}">${copy.badge}</p>
+        <p class="mw-part-role">${copy.role}</p>
+        ${copy.warning ? `<p class="mw-part-warning">${copy.warning}</p>` : ""}
+        ${reason ? `<p class="mw-part-reason" id="mw-part-reason">${reason}</p>` : ""}
+        <div class="mw-part-actions">
+          <button type="button" class="mw-primary" id="mw-remove-part" ${
+            blocked ? 'aria-disabled="true"' : ""
+          }>Remove Part</button>
+          <button type="button" class="mw-part-close" id="mw-close-part">Close</button>
+        </div>
+      </div>
+    </div>`;
+  };
+
+  const applyRemovePart = () => {
+    if (inspectedPart == null) return;
+    const id = inspectedPart;
+    const part = partById(id);
+    const reason = removeBlockedReason(state, id);
+    if (reason) {
+      popoverReason = reason;
+      status = reason;
+      render();
+      return;
+    }
+    const before = state;
+    const next = deletePart(state, id);
+    if (next === state) {
+      popoverReason = removeBlockedReason(state, id) ?? "You need a Move to remove a part.";
+      status = popoverReason;
+      render();
+      return;
+    }
+    queueGaugePops(before, next);
+    state = next;
+    deletedPartThisTurn = true;
+    closePopover();
+    if (!part.optional) {
+      playMotorCue("rud");
+      motorHaptic("partDelete");
+      startRudBoom();
+      status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
+    } else {
+      playMotorCue("partDelete");
+      motorHaptic("partDelete");
+      status = `Removed the ${part.name}. Later builds this era go faster.`;
+    }
+    render();
+  };
+
+  const bindPartPopover = () => {
+    const popover = root.querySelector<HTMLElement>("#mw-part-popover");
+    if (!popover) return;
+    popover.addEventListener(
+      "click",
+      (ev) => {
+        if (ev.target === popover) {
+          closePopover();
+          render();
+        }
+      },
+      { signal },
+    );
+    root.querySelector("#mw-close-part")?.addEventListener(
+      "click",
+      () => {
+        closePopover();
+        render();
+      },
+      { signal },
+    );
+    root.querySelector("#mw-remove-part")?.addEventListener(
+      "click",
+      () => {
+        unlockMotorAudio();
+        applyRemovePart();
+      },
+      { signal },
+    );
+    root.querySelector<HTMLButtonElement>("#mw-remove-part")?.focus();
   };
 
   const eventCardHtml = () => {
@@ -816,6 +996,7 @@ export function openMotorWorks(opts: MountOpts): void {
         firing = false;
         clearPlumeTimer();
         clearGaugePops();
+        stopRudBoom();
         pauseMotorAudio();
       } else {
         resumeMotorAudio();
@@ -836,6 +1017,18 @@ export function openMotorWorks(opts: MountOpts): void {
   } catch {
     /* no matchMedia */
   }
+
+  document.addEventListener(
+    "keydown",
+    (ev) => {
+      if (ev.key !== "Escape" || inspectedPart == null) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      closePopover();
+      if (document.body.contains(root)) render();
+    },
+    { signal, capture: true },
+  );
 
   render();
   root.querySelector<HTMLButtonElement>("#mw-start")?.focus();

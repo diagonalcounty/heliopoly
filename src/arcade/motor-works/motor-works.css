@@ -64,7 +64,9 @@
 #motor-works-root .mw-card,
 #motor-works-root .mw-node,
 #motor-works-root .mw-speed-btn,
-#motor-works-root .mw-event-option {
+#motor-works-root .mw-event-option,
+#motor-works-root .mw-part-close,
+#motor-works-root #mw-remove-part {
   min-width: 44px;
   min-height: 44px;
   border-radius: 10px;
@@ -518,6 +520,12 @@
   opacity: 0.85;
 }
 
+#motor-works-root .mw-node.is-inspected {
+  outline: 2px solid #ffe7a8;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(255, 231, 168, 0.35);
+}
+
 #motor-works-root .mw-node:disabled {
   cursor: default;
 }
@@ -619,10 +627,283 @@
   cursor: default;
 }
 
+#motor-works-root .mw-action-dock {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 #motor-works-root .mw-cta {
   flex: 0 0 auto;
   width: 100%;
-  margin-top: 6px;
+}
+
+#motor-works-root .mw-restore-banner {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #ff6b7a;
+  background: #2a1418;
+  color: #ffd0d6;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+#motor-works-root.is-rud .mw-action-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding-top: 8px;
+  padding-bottom: max(0px, env(safe-area-inset-bottom, 0px));
+  background: #070b16;
+}
+
+#motor-works-root.is-rud .mw-status,
+#motor-works-root.is-rud .mw-coach,
+#motor-works-root.is-rud .mw-cards {
+  display: none;
+}
+
+#motor-works-root.is-rud .mw-cta.is-restore {
+  background: #ff6b7a;
+  color: #1a0608;
+  border-color: #ffd0d6;
+  box-shadow: 0 0 0 3px rgba(255, 200, 87, 0.85);
+}
+
+#motor-works-root.is-rud:not(.is-reduced-motion) .mw-cta.is-restore {
+  animation: mw-restore-pulse 1.1s ease-in-out infinite;
+}
+
+#motor-works-root.is-rud.is-reduced-motion .mw-cta.is-restore {
+  animation: none;
+}
+
+@keyframes mw-restore-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px rgba(255, 200, 87, 0.9);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(255, 200, 87, 0.2);
+  }
+}
+
+#motor-works-root .mw-part-popover {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: max(10px, env(safe-area-inset-top, 0px))
+    max(10px, env(safe-area-inset-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px))
+    max(10px, env(safe-area-inset-left, 0px));
+  background: rgba(7, 11, 22, 0.38);
+  box-sizing: border-box;
+}
+
+#motor-works-root .mw-part-popover-card {
+  width: min(100%, 520px);
+  max-height: min(52dvh, 420px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid #6ec8ff;
+  background: #10182c;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#motor-works-root .mw-part-kicker {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+#motor-works-root .mw-part-badge {
+  margin: 0;
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid #6ec8ff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+#motor-works-root .mw-part-badge.is-spare {
+  border-color: #ffc857;
+  color: #ffc857;
+}
+
+#motor-works-root .mw-part-badge.is-required {
+  border-color: #ff6b7a;
+  color: #ff6b7a;
+}
+
+#motor-works-root .mw-part-role,
+#motor-works-root .mw-part-reason {
+  margin: 0;
+  color: #c5d0ea;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+#motor-works-root .mw-part-warning {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #ff6b7a;
+  background: rgba(255, 107, 122, 0.12);
+  color: #ffd0d6;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+#motor-works-root .mw-part-reason {
+  color: #ffe7a8;
+}
+
+#motor-works-root .mw-part-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#motor-works-root .mw-part-close {
+  padding: 0 12px;
+  font-weight: 700;
+}
+
+#motor-works-root #mw-remove-part[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+#motor-works-root .mw-rud-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-rud-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, #fff6c8 0%, #ffc857 28%, transparent 62%);
+  animation: mw-rud-flash 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-shock {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 18%;
+  height: 18%;
+  border: 2px solid #6ec8ff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: mw-rud-shock 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-sparks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: mw-rud-sparks 900ms ease-out forwards;
+}
+
+#motor-works-root.is-rud-boom .mw-cutaway {
+  animation: mw-rud-shake 900ms ease-in-out;
+}
+
+#motor-works-root .mw-rud-stamp {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  z-index: 5;
+  margin: 0;
+  padding: 6px 12px;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  border: 2px solid #ff6b7a;
+  background: rgba(7, 11, 22, 0.82);
+  color: #ff6b7a;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+#motor-works-root.is-reduced-motion .mw-rud-fx,
+#motor-works-root.is-paused .mw-rud-fx {
+  display: none;
+}
+
+#motor-works-root.is-reduced-motion .mw-cutaway,
+#motor-works-root.is-paused .mw-cutaway {
+  animation: none;
+}
+
+@keyframes mw-rud-flash {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mw-rud-shock {
+  0% {
+    width: 12%;
+    height: 12%;
+    opacity: 0.95;
+  }
+  100% {
+    width: 92%;
+    height: 92%;
+    opacity: 0;
+  }
+}
+
+@keyframes mw-rud-sparks {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes mw-rud-shake {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  18% {
+    transform: translate(-3px, 1px);
+  }
+  36% {
+    transform: translate(3px, -1px);
+  }
+  54% {
+    transform: translate(-2px, 1px);
+  }
+  72% {
+    transform: translate(2px, 0);
+  }
 }
 
 #motor-works-root .mw-victory-card {
@@ -806,8 +1087,13 @@
   }
 
   #motor-works-root .mw-hint,
-  #motor-works-root .mw-coach {
+  #motor-works-root .mw-coach,
+  #motor-works-root .mw-restore-banner {
     font-size: 0.78rem;
+  }
+
+  #motor-works-root .mw-part-popover-card {
+    max-height: min(46dvh, 360px);
   }
 
   #motor-works-root .mw-station b {

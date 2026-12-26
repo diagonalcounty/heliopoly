@@ -40,7 +40,7 @@ export function coachSentence(step: CoachStep): string {
     case "card":
       return "Tap a card to spend 1 Move and build the motor.";
     case "delete":
-      return "Tap a gold spare part on the motor to delete it.";
+      return "Tap a gold spare part, then tap Remove Part.";
     case "hotfire":
       return "Tap Hot-Fire to test the motor and finish this quarter.";
   }
