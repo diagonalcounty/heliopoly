@@ -1283,11 +1283,12 @@ test.describe("home doors #275", () => {
     await expect(page.locator("#arcade-root")).not.toHaveClass(/hidden/);
     await expect(page.locator("#home-root")).toHaveClass(/hidden/);
     const toys = page.locator("#arcade-scenarios .lab-scenario");
-    await expect(toys).toHaveCount(4);
+    await expect(toys).toHaveCount(5);
     await expect(toys.nth(0)).toHaveAttribute("data-scenario", "egg-bot-evolution");
-    await expect(toys.nth(1)).toHaveAttribute("data-scenario", "backup-fuel-pipes");
-    await expect(toys.nth(2)).toHaveAttribute("data-scenario", "hull-panel");
-    await expect(toys.nth(3)).toHaveAttribute("data-scenario", "urinal-rule-parking");
+    await expect(toys.nth(1)).toHaveAttribute("data-scenario", "motor-works");
+    await expect(toys.nth(2)).toHaveAttribute("data-scenario", "backup-fuel-pipes");
+    await expect(toys.nth(3)).toHaveAttribute("data-scenario", "hull-panel");
+    await expect(toys.nth(4)).toHaveAttribute("data-scenario", "urinal-rule-parking");
     await expect(
       page.locator("#arcade-root [data-scenario='urinal-rule-parking']"),
     ).toHaveCount(1);

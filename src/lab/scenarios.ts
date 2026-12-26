@@ -170,6 +170,16 @@ export const LAB_SCENARIOS: LabScenario[] = [
     standaloneId: "egg-bot-evolution",
   },
   {
+    id: "motor-works",
+    title: "Motor Works",
+    blurb:
+      "Build rocket motors from 2002. Delete spare parts, clear bottlenecks, and beat SpaceX to Raptor 3.",
+    group: "minigame",
+    kind: "standalone",
+    available: true,
+    standaloneId: "motor-works",
+  },
+  {
     id: "duel-you-challenger",
     title: DUEL_TITLE,
     blurb: DUEL_SHELF_BLURB,

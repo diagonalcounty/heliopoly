@@ -158,6 +158,11 @@ import {
   scenariosForShelf,
 } from "./lab/doors";
 import {
+  closeMotorWorks,
+  isMotorWorksOpen,
+  openMotorWorks as mountMotorWorks,
+} from "./arcade/motor-works/ui";
+import {
   applyCompareChoice,
   MAX_COMPARE_ROUNDS,
   SAME_LEAD_HINT,
@@ -2543,6 +2548,7 @@ function clearHandbookOpenIfIdle(): void {
     urpRoot,
     deseretRoot,
     document.getElementById("handbook-root"),
+    document.getElementById("motor-works-root"),
   ].every((el) => !el || el.classList.contains("hidden"));
   if (idle) document.body.classList.remove("handbook-open");
 }
@@ -4575,6 +4581,15 @@ function openTiles(): void {
   first?.focus();
 }
 
+function openMotorWorks(): void {
+  mountMotorWorks({
+    onExit: () => {
+      noteArcadeSessionExit();
+      clearHandbookOpenIfIdle();
+    },
+  });
+}
+
 function closeTiles(): void {
   tilesRoot.classList.add("hidden");
   tilesRoot.setAttribute("aria-hidden", "true");
@@ -4902,6 +4917,10 @@ async function runLabScenario(id: string): Promise<void> {
       openBotEvo();
       return;
     }
+    if (sc.standaloneId === "motor-works") {
+      openMotorWorks();
+      return;
+    }
     if (sc.standaloneId === "urinal-rule-parking") {
       openUrp();
       return;
@@ -5036,6 +5055,11 @@ eacLeftBtn.addEventListener("click", () => eacChoose("left"));
 eacRightBtn.addEventListener("click", () => eacChoose("right"));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (isMotorWorksOpen()) {
+      e.preventDefault();
+      closeMotorWorks();
+      return;
+    }
     if (isBotEvoOpen()) {
       e.preventDefault();
       closeBotEvo();
