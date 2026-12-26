@@ -42,6 +42,7 @@ import {
   type GuideGauge,
 } from "./onboarding";
 import { ERA_PLATE_FALLBACK, ERA_PLATE_SRCS, eraPlateSrc } from "./plates";
+import { eraCardCopy, timelineRace } from "./race";
 import {
   canChooseEventOption,
   decisionEvent,
@@ -50,7 +51,6 @@ import {
 import {
   DEFAULT_UI_SPEED,
   ERA5_BENCHMARK_QUARTER,
-  ERAS,
   PARTS,
   SPEEDS,
   canHotFire,
@@ -104,41 +104,14 @@ const NODE_POS_ERA5: Record<PartId, { x: number; y: number }> = {
   18: { x: 50, y: 6 },
 };
 
-const CARD_COPY: Record<
-  ActionCardId,
-  { family: string; title: string; blurb: string }
-> = {
-  resources: {
-    family: "Resources & Crew",
-    title: "Hire crew",
-    blurb: "Spend 10 Budget. Thrust goes up.",
-  },
-  factory: {
-    family: "Factory Floor",
-    title: "Clear bottleneck",
-    blurb: "Spend 8 Budget. Flow goes up.",
-  },
-  question: {
-    family: "5-Step Flow",
-    title: "Ask if needed",
-    blurb: "Ask if a part is truly needed. Reliability +4.",
-  },
-  simplify: {
-    family: "5-Step Flow",
-    title: "Simplify",
-    blurb: "Make the path simpler. Flow goes up.",
-  },
-  accelerate: {
-    family: "5-Step Flow",
-    title: "Speed up",
-    blurb: "Spend 6 Budget. The factory works faster.",
-  },
-  automate: {
-    family: "5-Step Flow",
-    title: "Automate",
-    blurb: "Spend 12 Budget. Remove a spare part first.",
-  },
-};
+const CARD_IDS: ActionCardId[] = [
+  "resources",
+  "factory",
+  "question",
+  "simplify",
+  "accelerate",
+  "automate",
+];
 
 const CARD_HELP: Partial<Record<ActionCardId, HelpId>> = {
   question: "question",
@@ -629,6 +602,7 @@ export function openMotorWorks(opts: MountOpts): void {
     const nudge = coachNudge(state);
     const nudgeOn = nudge.movesLeft && !state.rud && !state.pendingEvent;
     const watchGauge = step?.step === "watch" ? changedGauge : null;
+    const race = timelineRace(state);
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
@@ -650,16 +624,33 @@ export function openMotorWorks(opts: MountOpts): void {
               </div>`
             : ""
         }
-        <ol class="mw-timeline" aria-label="SpaceX motor timeline">
-          ${ERAS.map((e) => {
-            const done = (state.qualificationQuarters[e.era] ?? null) != null;
-            const current = e.era === state.era;
-            return `<li class="${done ? "is-done" : ""} ${current ? "is-current" : ""}">
-              <span>${e.motor}</span>
-              <small>${e.spacexDate}</small>
-            </li>`;
-          }).join("")}
-        </ol>
+        <section class="mw-race" id="mw-race" aria-label="SpaceX versus you race from 2002 to 2026">
+          <div class="mw-race-ends" aria-hidden="true">
+            <span>2002</span>
+            <span>2026</span>
+          </div>
+          <div class="mw-race-track">
+            ${race.pins
+              .map(
+                (pin) => `<span class="mw-race-pin" data-race-pin="${pin.era}" data-quarter="${pin.quarterIndex}" style="left:${pin.percent}%" aria-label="${pin.motor}, SpaceX ${pin.spacexDate}">
+                  <i></i>
+                  <b class="mw-race-pin-full">${pin.motor}</b>
+                  <b class="mw-race-pin-short">${pin.shortMotor}</b>
+                </span>`,
+              )
+              .join("")}
+            ${race.qualifiedMarks
+              .map(
+                (mark) => `<span class="mw-race-qual" data-race-qual="${mark.era}" data-quarter="${mark.quarterIndex}" style="left:${mark.percent}%" aria-label="You qualified ${mark.motor} in ${formatQuarter(mark.quarterIndex)}"></span>`,
+              )
+              .join("")}
+            <span class="mw-race-marker mw-race-spacex" data-race-spacex data-quarter="${race.quarterIndex}" data-percent="${race.spacexPercent}" style="left:${race.spacexPercent}%" aria-label="SpaceX now, ${formatQuarter(race.quarterIndex)}, ${race.spacexByNow}">SpaceX</span>
+            <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${formatQuarter(race.quarterIndex)}, ${race.youMotor}">You</span>
+          </div>
+          <p class="mw-race-you-label">You: ${race.youMotor}</p>
+          <p class="mw-race-spacex-label">SpaceX by now: ${race.spacexByNow}</p>
+          <p class="mw-race-delta">${deltaLabel(delta)}</p>
+        </section>
         <div class="mw-gauges" aria-label="Motor gauges">
           <div data-gauge="thrust" class="${watchGauge === "thrust" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "thrust" ? "is-nudge" : ""}"><span>Thrust ${helpChip("thrust")}</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
           <div data-gauge="flow" class="${watchGauge === "flow" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "flow" ? "is-nudge" : ""}"><span>Flow ${helpChip("flow")}</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
@@ -717,9 +708,9 @@ export function openMotorWorks(opts: MountOpts): void {
           ${helpChip("rud")}
         </div>
         <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
-          ${(Object.keys(CARD_COPY) as ActionCardId[])
+          ${CARD_IDS
             .map((id) => {
-              const copy = CARD_COPY[id];
+              const copy = eraCardCopy(state.era, id);
               const usable = cardIsUsable(state, id);
               const helpId = CARD_HELP[id];
               return `<div class="mw-card-wrap">
@@ -782,7 +773,7 @@ export function openMotorWorks(opts: MountOpts): void {
             } else if (card === "factory") {
               status = "Bottleneck cleared. Flow is how fast the factory can work.";
             } else {
-              status = `${CARD_COPY[card].title} done. ${movesLeftLabel(state.ap)}`;
+              status = `${eraCardCopy(state.era, card).title} done. ${movesLeftLabel(state.ap)}`;
             }
           }
           render();
