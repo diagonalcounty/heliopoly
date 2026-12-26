@@ -61,13 +61,13 @@ const NODE_POS: Record<PartId, { x: number; y: number }> = {
 /** Raptor 3 is shieldless and narrower; pull side nodes onto the body. */
 const NODE_POS_ERA5: Record<PartId, { x: number; y: number }> = {
   10: { x: 50, y: 34 },
-  11: { x: 32, y: 34 },
-  12: { x: 40, y: 18 },
-  13: { x: 68, y: 46 },
+  11: { x: 24, y: 34 },
+  12: { x: 27, y: 15 },
+  13: { x: 76, y: 46 },
   14: { x: 50, y: 54 },
   15: { x: 50, y: 78 },
-  16: { x: 60, y: 18 },
-  17: { x: 32, y: 54 },
+  16: { x: 73, y: 15 },
+  17: { x: 24, y: 54 },
   18: { x: 50, y: 6 },
 };
 

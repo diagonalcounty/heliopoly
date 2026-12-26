@@ -36,11 +36,6 @@
   overflow-y: auto;
 }
 
-#motor-works-root .mw-play {
-  padding-bottom: 56px;
-  scroll-padding-bottom: 56px;
-}
-
 #motor-works-root .mw-top {
   display: flex;
   align-items: center;
@@ -547,9 +542,6 @@
   flex: 0 0 auto;
   width: 100%;
   margin-top: 6px;
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
 }
 
 #motor-works-root .mw-victory-card {

@@ -175,6 +175,51 @@ test.describe("Arcade Motor Works #391/#392", () => {
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
 
+  test("phone Hot-Fire button never overlaps the action cards", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+    const assertCtaClearOfCards = async (label: string) => {
+      const cta = await page.locator("#mw-cta").boundingBox();
+      expect(cta, label + ": Hot-Fire has a box").not.toBeNull();
+      const cards = page.locator(".mw-card");
+      const count = await cards.count();
+      expect(count).toBeGreaterThan(0);
+      let lowestCardBottom = -Infinity;
+      for (let i = 0; i < count; i++) {
+        const card = cards.nth(i);
+        const box = await card.boundingBox();
+        const id = await card.getAttribute("data-card");
+        expect(box, label + ": card " + id + " has a box").not.toBeNull();
+        const overlaps =
+          cta!.x < box!.x + box!.width &&
+          cta!.x + cta!.width > box!.x &&
+          cta!.y < box!.y + box!.height &&
+          cta!.y + cta!.height > box!.y;
+        expect(overlaps, label + ": Hot-Fire overlaps card " + id).toBe(false);
+        lowestCardBottom = Math.max(lowestCardBottom, box!.y + box!.height);
+      }
+      expect(cta!.y, label + ": Hot-Fire sits below every action card").toBeGreaterThanOrEqual(
+        lowestCardBottom - 0.5,
+      );
+    };
+
+    const scrollTop = await page.locator(".mw-play").evaluate((el) => {
+      el.scrollTop = 0;
+      return el.scrollTop;
+    });
+    expect(scrollTop).toBe(0);
+    await assertCtaClearOfCards("scrollTop 0");
+
+    await page.locator(".mw-play").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await assertCtaClearOfCards("scrolled to bottom");
+    await expect(page.locator("#mw-cta")).toBeInViewport();
+  });
+
   test("reduced motion keeps the bottleneck highlight without flow animation", async ({
     page,
   }) => {
