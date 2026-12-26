@@ -410,6 +410,8 @@ export function openMotorWorks(opts: MountOpts): void {
 
   const openAssemblyReplay = () => {
     unlockMotorAudio();
+    howtoOpen = false;
+    helpOpen = null;
     assembly = createAssembly();
     assemblyReturn = screen === "play" ? "play" : "start";
     assemblyStatus = ASSEMBLY_HINT;
@@ -457,6 +459,9 @@ export function openMotorWorks(opts: MountOpts): void {
           <li>Hot-Fire, then see if you beat SpaceX's date.</li>
         </ol>
         <button type="button" class="mw-primary" id="mw-howto-replay">Show the coach again</button>
+        <button type="button" class="mw-secondary" id="mw-howto-see-motor" data-replay-assembly>
+          See how a motor works
+        </button>
         <button type="button" class="mw-howto-close" id="mw-howto-close">Close</button>
       </div>
     </div>`;

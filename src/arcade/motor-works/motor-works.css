@@ -708,7 +708,9 @@
   line-height: 1.45;
 }
 
-#motor-works-root .mw-howto-close {
+#motor-works-root .mw-howto-close,
+#motor-works-root .mw-howto-card .mw-secondary,
+#motor-works-root .mw-howto-card .mw-primary {
   width: 100%;
 }
 

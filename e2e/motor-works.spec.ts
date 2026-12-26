@@ -969,6 +969,41 @@ test.describe("Motor Works assembly intro #398", () => {
     await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
   });
 
+  test("How to Play replays assembly from Start Screen and during a run", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-howto-open").click();
+    await expect(page.locator("#mw-howto")).toBeVisible();
+    await expect(page.locator("#mw-howto-see-motor")).toHaveText("See how a motor works");
+    await assertTouchTarget(page, "#mw-howto-see-motor");
+    await page.locator("#mw-howto-see-motor").click();
+    await expect(page.locator(".mw-assembly")).toBeVisible();
+    await page.locator("#mw-assembly-skip").click();
+    await expect(page.locator("#mw-start")).toBeVisible();
+    await expect(page.locator(".mw-assembly")).toHaveCount(0);
+
+    await seedAssemblyDone(page);
+    await page.reload();
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await page.locator('[data-card="simplify"]').click();
+    await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
+    await page.locator("#mw-howto-open").click();
+    await page.locator("#mw-howto-see-motor").click();
+    await expect(page.locator(".mw-assembly")).toBeVisible();
+    await page.locator("#mw-assembly-skip").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+    await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
+    await expect(page.locator("#mw-status")).toContainText("Simplify");
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
   test("reduced motion snaps without travel animation", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 844 });
