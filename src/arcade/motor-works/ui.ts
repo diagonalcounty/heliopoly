@@ -1,9 +1,26 @@
 /**
- * Motor Works overlay (#391). Mounts a self-contained Arcade toy and
- * tears down every listener, timer, and node on exit.
+ * Motor Works overlay (#391 / #392). Mounts a self-contained Arcade toy and
+ * tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
+import {
+  installMotorAudioUnlock,
+  motorHaptic,
+  pauseMotorAudio,
+  playMotorCue,
+  resumeMotorAudio,
+  teardownMotorAudio,
+  unlockMotorAudio,
+} from "./cues";
+import { factoryStations } from "./factory";
+import {
+  coachSentence,
+  dismissOnboardingSession,
+  noteFirstHotFire,
+  onboardingStep,
+} from "./onboarding";
+import { ERA_PLATE_FALLBACK, ERA_PLATE_SRCS, eraPlateSrc } from "./plates";
 import {
   ERAS,
   PARTS,
@@ -22,23 +39,36 @@ import {
   timelineDelta,
   victoryDelta,
   type ActionCardId,
+  type EraId,
   type PartId,
 } from "./sim";
 
 const ROOT_ID = "motor-works-root";
 const HERO_SRC = "/arcade/motor-works/raptor-patent-hero.jpg";
-const CUTAWAY_SRC = "/arcade/motor-works/motor-patent-cutaway.jpg";
 
 const NODE_POS: Record<PartId, { x: number; y: number }> = {
-  10: { x: 50, y: 33 },
-  11: { x: 16, y: 27 },
-  12: { x: 30, y: 16 },
-  13: { x: 84, y: 42 },
-  14: { x: 50, y: 48 },
-  15: { x: 50, y: 76 },
-  16: { x: 72, y: 21 },
-  17: { x: 16, y: 50 },
-  18: { x: 50, y: 8 },
+  10: { x: 50, y: 34 },
+  11: { x: 14, y: 34 },
+  12: { x: 32, y: 20 },
+  13: { x: 86, y: 44 },
+  14: { x: 50, y: 54 },
+  15: { x: 50, y: 78 },
+  16: { x: 68, y: 20 },
+  17: { x: 14, y: 54 },
+  18: { x: 50, y: 6 },
+};
+
+/** Raptor 3 is shieldless and narrower; pull side nodes onto the body. */
+const NODE_POS_ERA5: Record<PartId, { x: number; y: number }> = {
+  10: { x: 50, y: 34 },
+  11: { x: 24, y: 34 },
+  12: { x: 27, y: 15 },
+  13: { x: 76, y: 46 },
+  14: { x: 50, y: 54 },
+  15: { x: 50, y: 78 },
+  16: { x: 73, y: 15 },
+  17: { x: 24, y: 54 },
+  18: { x: 50, y: 6 },
 };
 
 const CARD_COPY: Record<
@@ -87,6 +117,7 @@ interface MountOpts {
 }
 
 let active: MotorWorksHandle | null = null;
+const plateCache = new Map<string, HTMLImageElement>();
 
 function reducedMotion(): boolean {
   return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -100,6 +131,25 @@ function deltaLabel(delta: number): string {
 
 function partById(id: PartId) {
   return PARTS.find((p) => p.id === id)!;
+}
+
+function nodePos(era: EraId, id: PartId): { x: number; y: number } {
+  return era === 5 ? NODE_POS_ERA5[id] : NODE_POS[id];
+}
+
+function preloadPlates(): void {
+  for (const src of ERA_PLATE_SRCS) {
+    if (plateCache.has(src)) continue;
+    const img = new Image();
+    img.decoding = "async";
+    img.src = src;
+    plateCache.set(src, img);
+  }
+}
+
+function plateReady(src: string): boolean {
+  const cached = plateCache.get(src);
+  return !!cached && cached.complete && cached.naturalWidth > 0;
 }
 
 export function isMotorWorksOpen(): boolean {
@@ -121,8 +171,13 @@ export function openMotorWorks(opts: MountOpts): void {
   let paused = document.visibilityState === "hidden";
   let plumeTimer: number | null = null;
   let firing = false;
+  let shownPlate = eraPlateSrc(1);
+  let playedCardThisTurn = false;
+  let deletedPartThisTurn = false;
   let status =
     "You have 2 action points this quarter. Build the motor, then Hot-Fire.";
+
+  preloadPlates();
 
   const root = document.createElement("div");
   root.id = ROOT_ID;
@@ -130,6 +185,7 @@ export function openMotorWorks(opts: MountOpts): void {
   root.setAttribute("aria-hidden", "false");
   document.body.appendChild(root);
   document.body.classList.add("handbook-open");
+  installMotorAudioUnlock(root);
 
   const clearPlumeTimer = () => {
     if (plumeTimer != null) {
@@ -142,6 +198,8 @@ export function openMotorWorks(opts: MountOpts): void {
     if (!active) return;
     abort.abort();
     clearPlumeTimer();
+    teardownMotorAudio();
+    dismissOnboardingSession();
     root.remove();
     active = null;
     opts.onExit();
@@ -155,6 +213,29 @@ export function openMotorWorks(opts: MountOpts): void {
     btn.setAttribute("aria-label", on ? "Mute sound" : "Unmute sound");
     btn.textContent = on ? "Sound on" : "Muted";
   };
+
+  const bindMute = () => {
+    const mute = root.querySelector<HTMLButtonElement>("#mw-mute");
+    if (!mute) return;
+    paintMute(mute);
+    mute.addEventListener(
+      "click",
+      () => {
+        unlockMotorAudio();
+        setSoundOn(!isSoundOn());
+        paintMute(mute);
+      },
+      { signal },
+    );
+  };
+
+  const coach = () =>
+    onboardingStep({
+      quarterIndex: state.quarterIndex,
+      playedCard: playedCardThisTurn,
+      deletedPart: deletedPartThisTurn,
+      canStillDelete: state.ap > 0 && !state.rud,
+    });
 
   const render = () => {
     root.classList.toggle("is-paused", paused);
@@ -194,22 +275,17 @@ export function openMotorWorks(opts: MountOpts): void {
         </div>
       </div>
     `;
-    const mute = root.querySelector<HTMLButtonElement>("#mw-mute")!;
-    paintMute(mute);
-    mute.addEventListener(
-      "click",
-      () => {
-        setSoundOn(!isSoundOn());
-        paintMute(mute);
-      },
-      { signal },
-    );
+    bindMute();
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelector("#mw-start")!.addEventListener(
       "click",
       () => {
+        unlockMotorAudio();
         screen = "play";
         state = createInitialState();
+        shownPlate = eraPlateSrc(1);
+        playedCardThisTurn = false;
+        deletedPartThisTurn = false;
         status =
           "Tap a card or a spare part. Hot-Fire ends the quarter.";
         render();
@@ -218,10 +294,53 @@ export function openMotorWorks(opts: MountOpts): void {
     );
   };
 
+  const bindPlate = (img: HTMLImageElement, era: EraId) => {
+    const wanted = eraPlateSrc(era);
+    const apply = (src: string) => {
+      if (img.getAttribute("src") !== src) img.src = src;
+      shownPlate = src;
+    };
+    img.addEventListener(
+      "error",
+      () => {
+        if (img.getAttribute("src") !== ERA_PLATE_FALLBACK) apply(ERA_PLATE_FALLBACK);
+      },
+      { signal },
+    );
+    if (wanted === shownPlate || plateReady(wanted)) {
+      apply(wanted);
+      return;
+    }
+    apply(shownPlate);
+    const cached = plateCache.get(wanted) ?? new Image();
+    const swap = () => {
+      if (!document.body.contains(img)) return;
+      apply(wanted);
+    };
+    if (cached.complete && cached.naturalWidth > 0) swap();
+    else {
+      cached.addEventListener("load", swap, { once: true, signal });
+      cached.addEventListener(
+        "error",
+        () => apply(ERA_PLATE_FALLBACK),
+        { once: true, signal },
+      );
+      if (!plateCache.has(wanted)) {
+        cached.src = wanted;
+        plateCache.set(wanted, cached);
+      }
+    }
+  };
+
   const renderPlay = () => {
     const era = eraBenchmark(state.era);
     const delta = timelineDelta(state);
     const ctaRestore = state.rud;
+    const step = coach();
+    const stations = factoryStations(state);
+    const plateSrc = plateReady(eraPlateSrc(state.era))
+      ? eraPlateSrc(state.era)
+      : shownPlate;
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
@@ -229,7 +348,10 @@ export function openMotorWorks(opts: MountOpts): void {
           <div class="mw-stat"><span>Date</span><strong>${formatQuarter(state.quarterIndex)}</strong></div>
           <div class="mw-stat"><span>Era</span><strong>${state.era} · ${era.motor}</strong></div>
           <div class="mw-stat"><span>SpaceX</span><strong>${deltaLabel(delta)}</strong></div>
-          <button type="button" class="mw-exit" id="mw-exit">Exit</button>
+          <div class="mw-top-actions">
+            <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
+            <button type="button" class="mw-exit" id="mw-exit">Exit</button>
+          </div>
         </header>
         <ol class="mw-timeline" aria-label="SpaceX motor timeline">
           ${ERAS.map((e) => {
@@ -247,34 +369,53 @@ export function openMotorWorks(opts: MountOpts): void {
           <div><span>Reliability</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
           <div><span>Build</span><b>${state.progress}%</b><i>${state.ap} AP left</i></div>
         </div>
+        <div class="mw-factory" aria-label="Factory floor: Foundry to 3D Printers to Assembly to Test Stand">
+          ${stations
+            .map(
+              (st) => `<div class="mw-station ${st.bottleneck ? "is-bottleneck" : ""}" data-station="${st.id}">
+                <span>${st.name}</span>
+                <b>${st.throughput}</b>
+                ${st.bottleneck ? `<em>BOTTLENECK</em>` : ""}
+              </div>`,
+            )
+            .join("")}
+        </div>
         <div class="mw-stand">
+          <p class="mw-fig-badge mw-fig-stand">${era.figLabel}</p>
           <div class="mw-cutaway">
-            <img src="${CUTAWAY_SRC}" alt="Patent cutaway of a liquid rocket motor on the test stand" />
-            <p class="mw-fig-badge">${era.figLabel}</p>
-            ${PARTS.map((part) => {
-              const pos = NODE_POS[part.id];
-              const deleted = state.deletedParts.includes(part.id);
-              const kind = part.optional ? "optional spare" : "required";
-              return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""}"
-                data-part="${part.id}"
-                style="left:${pos.x}%;top:${pos.y}%"
-                aria-label="${part.id} ${part.name}, ${kind}${deleted ? ", deleted" : ""}"
-                ${deleted || !canDeletePart(state, part.id) ? "disabled" : ""}>
-                <span class="mw-node-num">${part.id}</span>
-                ${deleted ? `<span class="mw-del">DEL</span>` : ""}
-              </button>`;
-            }).join("")}
-            <div class="mw-plume" aria-hidden="true"></div>
+            <div class="mw-plate">
+              <img class="mw-plate-img" src="${plateSrc}" width="864" height="1152" alt="Patent cutaway of the ${era.motor} motor on the test stand" />
+              ${PARTS.map((part) => {
+                const pos = nodePos(state.era, part.id);
+                const deleted = state.deletedParts.includes(part.id);
+                const kind = part.optional ? "optional spare" : "required";
+                const coachDelete = step === "delete" && part.optional && !deleted;
+                return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""}"
+                  data-part="${part.id}"
+                  style="left:${pos.x}%;top:${pos.y}%"
+                  aria-label="${part.id} ${part.name}, ${kind}${deleted ? ", deleted" : ""}"
+                  ${deleted || !canDeletePart(state, part.id) ? "disabled" : ""}>
+                  <span class="mw-node-num">${part.id}</span>
+                  ${deleted ? `<span class="mw-del">DEL</span>` : ""}
+                </button>`;
+              }).join("")}
+              <div class="mw-plume" aria-hidden="true"></div>
+            </div>
           </div>
           <p class="mw-hint">Tap a numbered part. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
         </div>
+        ${
+          step
+            ? `<p class="mw-coach" id="mw-coach" aria-live="polite">${coachSentence(step)}</p>`
+            : ""
+        }
         <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
-        <div class="mw-cards">
+        <div class="mw-cards ${step === "card" ? "is-coach" : ""}">
           ${(Object.keys(CARD_COPY) as ActionCardId[])
             .map((id) => {
               const copy = CARD_COPY[id];
               const enabled = canPlayCard(state, id) && !state.rud;
-              return `<button type="button" class="mw-card" data-card="${id}" ${enabled ? "" : "disabled"}>
+              return `<button type="button" class="mw-card ${step === "card" && enabled ? "is-coach" : ""}" data-card="${id}" ${enabled ? "" : "disabled"}>
                 <small>${copy.family}</small>
                 <strong>${copy.title}</strong>
                 <span>${copy.blurb}</span>
@@ -282,7 +423,7 @@ export function openMotorWorks(opts: MountOpts): void {
             })
             .join("")}
         </div>
-        <button type="button" class="mw-primary mw-cta" id="mw-cta" ${
+        <button type="button" class="mw-primary mw-cta ${step === "hotfire" ? "is-coach" : ""}" id="mw-cta" ${
           ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
         }>
           ${ctaRestore ? "Restore Part" : "Hot-Fire"}
@@ -290,11 +431,16 @@ export function openMotorWorks(opts: MountOpts): void {
       </div>
     `;
 
+    bindMute();
+    const plateImg = root.querySelector<HTMLImageElement>(".mw-plate-img");
+    if (plateImg) bindPlate(plateImg, state.era);
+
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
       btn.addEventListener(
         "click",
         () => {
+          unlockMotorAudio();
           const card = btn.dataset.card as ActionCardId;
           const next = playCard(state, card);
           if (next === state) {
@@ -303,6 +449,7 @@ export function openMotorWorks(opts: MountOpts): void {
             const wasted =
               next.fiveStep.lockedInWaste > state.fiveStep.lockedInWaste;
             state = next;
+            playedCardThisTurn = true;
             if (card === "automate" && wasted) {
               status = "Locked-In Waste: you automated a spare part that was still there.";
             } else if (card === "factory") {
@@ -320,6 +467,7 @@ export function openMotorWorks(opts: MountOpts): void {
       btn.addEventListener(
         "click",
         () => {
+          unlockMotorAudio();
           const id = Number(btn.dataset.part) as PartId;
           const part = partById(id);
           const next = deletePart(state, id);
@@ -327,9 +475,15 @@ export function openMotorWorks(opts: MountOpts): void {
             status = "You can delete up to 3 parts this era, and you need an action point.";
           } else if (!part.optional) {
             state = next;
+            deletedPartThisTurn = true;
+            playMotorCue("partDelete");
+            motorHaptic("partDelete");
             status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
           } else {
             state = next;
+            deletedPartThisTurn = true;
+            playMotorCue("partDelete");
+            motorHaptic("partDelete");
             status = `Deleted the ${part.name}. Later builds this era go faster.`;
           }
           render();
@@ -340,6 +494,7 @@ export function openMotorWorks(opts: MountOpts): void {
     root.querySelector("#mw-cta")!.addEventListener(
       "click",
       () => {
+        unlockMotorAudio();
         if (state.rud) {
           const next = restorePart(state);
           if (next !== state) {
@@ -358,17 +513,31 @@ export function openMotorWorks(opts: MountOpts): void {
         const qualified = next.era !== beforeEra || next.phase === "victory";
         firing = !didRud;
         state = next;
+        noteFirstHotFire();
+        playedCardThisTurn = false;
+        deletedPartThisTurn = false;
         if (didRud) {
+          playMotorCue("rud");
           status = "RUD — Rapid Unscheduled Disassembly. The motor broke on the stand. Restore Part.";
-        } else if (next.phase === "victory") {
-          screen = "victory";
-          firing = false;
-          render();
-          return;
-        } else if (qualified) {
-          status = `${eraBenchmark(beforeEra).motor} qualified. Next motor: ${eraBenchmark(next.era).motor}.`;
         } else {
-          status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. 2 AP ready.`;
+          playMotorCue("hotFire");
+          motorHaptic("hotFire");
+          if (qualified) {
+            playMotorCue("qualify");
+            motorHaptic("qualify");
+          }
+          if (next.phase === "victory") {
+            screen = "victory";
+            firing = false;
+            render();
+            return;
+          }
+          if (qualified) {
+            shownPlate = eraPlateSrc(beforeEra);
+            status = `${eraBenchmark(beforeEra).motor} qualified. Next motor: ${eraBenchmark(next.era).motor}.`;
+          } else {
+            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. 2 AP ready.`;
+          }
         }
         render();
         if (firing) {
@@ -416,6 +585,9 @@ export function openMotorWorks(opts: MountOpts): void {
       if (paused) {
         firing = false;
         clearPlumeTimer();
+        pauseMotorAudio();
+      } else {
+        resumeMotorAudio();
       }
       if (document.body.contains(root)) render();
     },

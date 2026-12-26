@@ -187,6 +187,10 @@
   gap: 6px;
 }
 
+#motor-works-root .mw-play-top .mw-top-actions {
+  align-items: stretch;
+}
+
 #motor-works-root .mw-stat {
   min-width: 0;
   padding: 4px 6px;
@@ -264,6 +268,104 @@
   border: 1px solid #2a3555;
 }
 
+#motor-works-root .mw-factory {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0 4px;
+  flex: 0 0 auto;
+  position: relative;
+}
+
+#motor-works-root .mw-station {
+  min-width: 0;
+  padding: 4px 6px 5px;
+  border: 1px solid #2a3555;
+  background: #10182c;
+  position: relative;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-station span,
+#motor-works-root .mw-station em {
+  display: block;
+  font-size: 0.62rem;
+  color: #9aa8c7;
+  font-style: normal;
+  line-height: 1.15;
+  white-space: normal;
+  overflow: visible;
+}
+
+#motor-works-root .mw-station b {
+  display: block;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+#motor-works-root .mw-station.is-bottleneck {
+  border-color: #ffc857;
+  box-shadow: inset 0 0 0 1px #ffc857;
+}
+
+#motor-works-root .mw-station.is-bottleneck em {
+  color: #ffc857;
+  font-weight: 800;
+  letter-spacing: 0;
+  font-size: 0.5rem;
+}
+
+#motor-works-root .mw-station::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #6ec8ff, transparent);
+  background-size: 40% 100%;
+  animation: mw-flow 1.6s linear infinite;
+  opacity: 0.7;
+}
+
+#motor-works-root.is-reduced-motion .mw-station::after,
+#motor-works-root.is-paused .mw-station::after {
+  animation: none;
+  background: #2a3555;
+  opacity: 0.9;
+}
+
+#motor-works-root .mw-station.is-bottleneck::after {
+  background: linear-gradient(90deg, transparent, #ffc857, transparent);
+  background-size: 40% 100%;
+}
+
+@keyframes mw-flow {
+  from {
+    background-position: -40% 0;
+  }
+  to {
+    background-position: 140% 0;
+  }
+}
+
+#motor-works-root .mw-coach {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border: 1px solid #ffc857;
+  background: rgba(255, 200, 87, 0.08);
+  color: #ffe7a8;
+  font-size: 0.86rem;
+  line-height: 1.3;
+}
+
+#motor-works-root .mw-card.is-coach,
+#motor-works-root .mw-cta.is-coach,
+#motor-works-root .mw-node.is-coach {
+  outline: 2px solid #ffc857;
+  outline-offset: 1px;
+}
+
 #motor-works-root .mw-gauges span,
 #motor-works-root .mw-gauges i {
   display: block;
@@ -274,22 +376,42 @@
 
 #motor-works-root .mw-stand {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 292px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-fig-stand {
+  position: static;
+  align-self: flex-start;
+  flex: 0 0 auto;
 }
 
 #motor-works-root .mw-cutaway {
   position: relative;
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 260px;
   background: #050814;
   border: 1px solid #2a3555;
   overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-#motor-works-root .mw-cutaway img {
+#motor-works-root .mw-plate {
+  position: relative;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 864 / 1152;
+  background: #050814;
+}
+
+#motor-works-root .mw-cutaway img,
+#motor-works-root .mw-plate-img {
   display: block;
   width: 100%;
   height: 100%;
@@ -440,7 +562,32 @@
 
 @media (max-width: 720px) {
   #motor-works-root .mw-play-top {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #motor-works-root .mw-play-top .mw-top-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  #motor-works-root .mw-factory {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #motor-works-root .mw-station span {
+    font-size: 0.56rem;
+  }
+
+  #motor-works-root .mw-play .mw-hint {
+    display: none;
+  }
+
+  #motor-works-root .mw-stand {
+    min-height: 292px;
+  }
+
+  #motor-works-root .mw-cutaway {
+    min-height: 260px;
   }
 
   #motor-works-root .mw-cards {
@@ -474,7 +621,12 @@
     display: none;
   }
 
-  #motor-works-root .mw-hint {
+  #motor-works-root .mw-hint,
+  #motor-works-root .mw-coach {
+    font-size: 0.78rem;
+  }
+
+  #motor-works-root .mw-station b {
     font-size: 0.78rem;
   }
 }
