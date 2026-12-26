@@ -36,6 +36,11 @@
   overflow-y: auto;
 }
 
+#motor-works-root .mw-play {
+  padding-bottom: 56px;
+  scroll-padding-bottom: 56px;
+}
+
 #motor-works-root .mw-top {
   display: flex;
   align-items: center;
@@ -311,8 +316,8 @@
 #motor-works-root .mw-station.is-bottleneck em {
   color: #ffc857;
   font-weight: 800;
-  letter-spacing: 0.02em;
-  font-size: 0.52rem;
+  letter-spacing: 0;
+  font-size: 0.5rem;
 }
 
 #motor-works-root .mw-station::after {
@@ -376,10 +381,11 @@
 
 #motor-works-root .mw-stand {
   flex: 1 1 auto;
-  min-height: 280px;
+  min-height: 292px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  overflow: hidden;
 }
 
 #motor-works-root .mw-fig-stand {
@@ -541,6 +547,9 @@
   flex: 0 0 auto;
   width: 100%;
   margin-top: 6px;
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
 }
 
 #motor-works-root .mw-victory-card {
@@ -581,9 +590,12 @@
     display: none;
   }
 
-  #motor-works-root .mw-stand,
+  #motor-works-root .mw-stand {
+    min-height: 292px;
+  }
+
   #motor-works-root .mw-cutaway {
-    min-height: 280px;
+    min-height: 260px;
   }
 
   #motor-works-root .mw-cards {
