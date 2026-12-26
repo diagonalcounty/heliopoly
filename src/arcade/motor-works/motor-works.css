@@ -1122,3 +1122,12 @@
     font-size: 0.78rem;
   }
 }
+
+
+@media (max-width: 520px) {
+  /* Phone: 2x2 grids so each tile is wide enough for its 44px ? help chip (#397 QC). */
+  #motor-works-root .mw-gauges,
+  #motor-works-root .mw-factory {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

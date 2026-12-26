@@ -711,4 +711,77 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       .evaluate((el) => getComputedStyle(el).transitionProperty);
     expect(transition === "none" || transition === "all 0s ease 0s" || !transition.includes("left")).toBeTruthy();
   });
+  test("phone 390x844 keeps every ? help chip inside its tile", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator(".mw-help").first()).toBeVisible();
+
+    const gaugeCols = await page
+      .locator(".mw-gauges")
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    const factoryCols = await page
+      .locator(".mw-factory")
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+    expect(gaugeCols, "gauges use a 2-column grid on phone").toBe(2);
+    expect(factoryCols, "factory stations use a 2-column grid on phone").toBe(2);
+
+    const report = await page.evaluate(() => {
+      const chips = Array.from(document.querySelectorAll<HTMLElement>("#motor-works-root .mw-help"));
+      const tiles = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".mw-gauges > div, .mw-station, .mw-card-wrap, .mw-card, .mw-stat, .mw-next-goal, .mw-status-row",
+        ),
+      );
+      const visible = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+      };
+      const rows = chips.filter(visible).map((chip) => {
+        const tile =
+          chip.closest<HTMLElement>(".mw-gauges > div") ??
+          chip.closest<HTMLElement>(".mw-station") ??
+          chip.closest<HTMLElement>(".mw-card-wrap") ??
+          chip.closest<HTMLElement>(".mw-card") ??
+          chip.closest<HTMLElement>(".mw-stat") ??
+          chip.closest<HTMLElement>(".mw-next-goal") ??
+          chip.closest<HTMLElement>(".mw-status-row");
+        const c = chip.getBoundingClientRect();
+        const t = tile?.getBoundingClientRect() ?? null;
+        const overlapsNeighbor = tiles
+          .filter((other) => other !== tile && visible(other) && !(tile && (tile.contains(other) || other.contains(tile))))
+          .some((other) => {
+            const o = other.getBoundingClientRect();
+            return c.left < o.right - 0.5 && c.right > o.left + 0.5 && c.top < o.bottom - 0.5 && c.bottom > o.top + 0.5;
+          });
+        return {
+          id: chip.getAttribute("data-help"),
+          hasTile: !!tile,
+          leftOverflow: t ? t.left - c.left : Infinity,
+          rightOverflow: t ? c.right - t.right : Infinity,
+          topOverflow: t ? t.top - c.top : Infinity,
+          bottomOverflow: t ? c.bottom - t.bottom : Infinity,
+          width: c.width,
+          height: c.height,
+          overlapsNeighbor,
+        };
+      });
+      return rows;
+    });
+
+    expect(report.length, "visible ? chips on phone").toBeGreaterThanOrEqual(9);
+    for (const row of report) {
+      expect(row.hasTile, "chip " + row.id + " has a parent tile").toBe(true);
+      expect(row.leftOverflow, "chip " + row.id + " left-edge overflow").toBeLessThanOrEqual(1);
+      expect(row.rightOverflow, "chip " + row.id + " right-edge overflow").toBeLessThanOrEqual(1);
+      expect(row.width, "chip " + row.id + " width").toBeGreaterThanOrEqual(44);
+      expect(row.height, "chip " + row.id + " height").toBeGreaterThanOrEqual(44);
+      expect(row.overlapsNeighbor, "chip " + row.id + " overlaps a neighboring tile").toBe(false);
+    }
+
+    await assertNoHorizontalOverflow(page);
+    expect(errors, "console errors: " + errors.join(" | ")).toEqual([]);
+  });
 });
