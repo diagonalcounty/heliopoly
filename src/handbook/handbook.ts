@@ -234,6 +234,7 @@ export function mountHandbook(root: HTMLElement): HandbookController {
     const tiles = document.getElementById("tiles-root");
     const urp = document.getElementById("urp-root");
     const deseret = document.getElementById("deseret-root");
+    const motorWorks = document.getElementById("motor-works-root");
     return (
       (!!duel && !duel.classList.contains("hidden")) ||
       (!!lab && !lab.classList.contains("hidden")) ||
@@ -243,7 +244,8 @@ export function mountHandbook(root: HTMLElement): HandbookController {
       (!!pipes && !pipes.classList.contains("hidden")) ||
       (!!tiles && !tiles.classList.contains("hidden")) ||
       (!!urp && !urp.classList.contains("hidden")) ||
-      (!!deseret && !deseret.classList.contains("hidden"))
+      (!!deseret && !deseret.classList.contains("hidden")) ||
+      (!!motorWorks && !motorWorks.classList.contains("hidden"))
     );
   }
 

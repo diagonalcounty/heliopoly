@@ -47,9 +47,10 @@ assert(
   const { arcade, lab } = classifyScenarios(LAB_SCENARIOS);
   assert(
     arcade.join(",") === ARCADE_SCENARIO_IDS.join(","),
-    "Arcade allowlist is Bot Evolution, Backup fuel, Hull panel, U.R.P.",
+    "Arcade allowlist is Bot Evolution, Motor Works, Backup fuel, Hull panel, U.R.P.",
   );
-  assert(arcade.length === 4, "Arcade has four toys");
+  assert(arcade.length === 5, "Arcade has five toys");
+  assert(arcade[1] === "motor-works", "Motor Works sits directly under Bot Evolution");
   assert(!arcade.includes("duel-you-challenger"), "Gravity Duel practice is not Arcade");
   assert(!arcade.includes("deseret-match"), "Deseret stays Lab");
   assert(arcade.includes("urinal-rule-parking"), "URP is an Arcade toy");

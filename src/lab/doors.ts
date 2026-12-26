@@ -46,6 +46,7 @@ export const HOME_DOOR_ORDER: readonly HomeDoorId[] = [
  */
 export const ARCADE_SCENARIO_IDS = [
   "egg-bot-evolution",
+  "motor-works",
   "backup-fuel-pipes",
   "hull-panel",
   "urinal-rule-parking",
