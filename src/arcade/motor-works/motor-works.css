@@ -215,47 +215,139 @@
   text-overflow: ellipsis;
 }
 
-#motor-works-root .mw-timeline {
-  list-style: none;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  margin: 6px 0;
-  padding: 0;
+#motor-works-root .mw-race {
   flex: 0 0 auto;
-}
-
-#motor-works-root .mw-timeline li {
-  min-width: 0;
-  padding: 4px;
+  margin: 6px 0 0;
+  padding: 6px 8px 7px;
   border: 1px solid #2a3555;
   background: #10182c;
-  text-align: center;
+  min-width: 0;
 }
 
-#motor-works-root .mw-timeline span,
-#motor-works-root .mw-timeline small {
+#motor-works-root .mw-race-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 2px;
+  color: #9aa8c7;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+}
+
+#motor-works-root .mw-race-track {
+  position: relative;
+  height: 70px;
+  margin: 0 16px;
+  min-width: 0;
+}
+
+#motor-works-root .mw-race-track::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 40px;
+  height: 4px;
+  background: #2a3555;
+}
+
+#motor-works-root .mw-race-pin {
+  position: absolute;
+  top: 16px;
+  width: max-content;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  pointer-events: none;
+}
+
+#motor-works-root .mw-race-pin i {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 2px;
+  height: 14px;
+  margin: 0 auto;
+  background: #6ec8ff;
+}
+
+#motor-works-root .mw-race-pin b {
+  display: block;
+  margin: 0 0 2px;
+  color: #9ecfff;
+  font-size: 0.58rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-#motor-works-root .mw-timeline span {
-  font-size: 0.7rem;
+#motor-works-root .mw-race-pin b.mw-race-pin-short {
+  display: none;
 }
 
-#motor-works-root .mw-timeline small {
-  color: #9aa8c7;
-  font-size: 0.62rem;
+#motor-works-root .mw-race-pin[data-race-pin="2"],
+#motor-works-root .mw-race-pin[data-race-pin="4"] {
+  top: 6px;
 }
 
-#motor-works-root .mw-timeline .is-current {
-  border-color: #ffc857;
+#motor-works-root .mw-race-qual {
+  position: absolute;
+  top: 37px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #5ddea0;
+  border: 1px solid #0b1220;
+  z-index: 2;
 }
 
-#motor-works-root .mw-timeline .is-done {
-  border-color: #5ddea0;
+#motor-works-root .mw-race-marker {
+  position: absolute;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  background: #070b16;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: left 220ms ease;
+}
+
+#motor-works-root .mw-race-you {
+  top: 0;
+  color: #ffc857;
+}
+
+#motor-works-root .mw-race-spacex {
+  top: 50px;
+  color: #6ec8ff;
+}
+
+#motor-works-root.is-reduced-motion .mw-race-marker,
+#motor-works-root.is-paused .mw-race-marker {
+  transition: none;
+}
+
+#motor-works-root .mw-race-you-label,
+#motor-works-root .mw-race-spacex-label,
+#motor-works-root .mw-race-delta {
+  margin: 2px 0 0;
+  font-size: 0.72rem;
+  color: #c5d0ea;
+}
+
+#motor-works-root .mw-race-you-label {
+  color: #ffc857;
+}
+
+#motor-works-root .mw-race-spacex-label {
+  color: #9ecfff;
+}
+
+#motor-works-root .mw-race-delta {
+  color: #e8eefc;
+  font-variant-numeric: tabular-nums;
 }
 
 #motor-works-root .mw-gauges {
@@ -602,6 +694,7 @@
 
 #motor-works-root .mw-card strong {
   font-size: 0.8rem;
+  line-height: 1.2;
   white-space: nowrap;
   max-width: 100%;
 }
@@ -791,8 +884,21 @@
 }
 
 @media (max-width: 420px) {
+  #motor-works-root .mw-race-track {
+    height: 70px;
+    margin: 0 14px;
+  }
+
+  #motor-works-root .mw-race-pin b.mw-race-pin-full {
+    display: none;
+  }
+
+  #motor-works-root .mw-race-pin b.mw-race-pin-short {
+    display: block;
+  }
+
   #motor-works-root .mw-card strong {
-    font-size: 0.74rem;
+    font-size: 0.7rem;
   }
 
   #motor-works-root .mw-card span {

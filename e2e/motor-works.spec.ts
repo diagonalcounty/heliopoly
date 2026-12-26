@@ -465,4 +465,158 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
     });
   }
+
+  async function assertRaceClearOfPlay(page: Page, label: string): Promise<void> {
+    const race = await page.locator("#mw-race").boundingBox();
+    expect(race, `${label}: race bar has a box`).not.toBeNull();
+    const gauges = await page.locator(".mw-gauges").boundingBox();
+    expect(gauges, `${label}: gauges have a box`).not.toBeNull();
+    const raceOverlapsGauges =
+      race!.x < gauges!.x + gauges!.width &&
+      race!.x + race!.width > gauges!.x &&
+      race!.y < gauges!.y + gauges!.height &&
+      race!.y + race!.height > gauges!.y;
+    expect(raceOverlapsGauges, `${label}: race bar overlaps gauges`).toBe(false);
+
+    const cta = await page.locator("#mw-cta").boundingBox();
+    expect(cta, `${label}: Hot-Fire has a box`).not.toBeNull();
+    const raceOverlapsCta =
+      race!.x < cta!.x + cta!.width &&
+      race!.x + race!.width > cta!.x &&
+      race!.y < cta!.y + cta!.height &&
+      race!.y + race!.height > cta!.y;
+    expect(raceOverlapsCta, `${label}: race bar overlaps Hot-Fire`).toBe(false);
+
+    const cards = page.locator(".mw-card");
+    const count = await cards.count();
+    expect(count).toBe(6);
+    for (let i = 0; i < count; i++) {
+      const card = cards.nth(i);
+      const box = await card.boundingBox();
+      const id = await card.getAttribute("data-card");
+      expect(box, `${label}: card ${id} has a box`).not.toBeNull();
+      const overlaps =
+        race!.x < box!.x + box!.width &&
+        race!.x + race!.width > box!.x &&
+        race!.y < box!.y + box!.height &&
+        race!.y + race!.height > box!.y;
+      expect(overlaps, `${label}: race bar overlaps card ${id}`).toBe(false);
+      expect(box!.height, `${label}: card ${id} height`).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  for (const vp of [
+    { name: "phone", width: 390, height: 844 },
+    { name: "ipad-portrait", width: 820, height: 1180 },
+    { name: "ipad-landscape", width: 1180, height: 820 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`timeline race bar and Era 1 cards at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+
+      await expect(page.locator("#mw-race")).toBeVisible();
+      await expect(page.locator("[data-race-pin]")).toHaveCount(5);
+      await expect(page.locator("#mw-race")).toContainText("SpaceX by now: No engine yet");
+      await expect(page.locator("#mw-race")).toContainText("You: Merlin 1A");
+      await expect(page.locator(".mw-race-delta")).toContainText("ahead");
+      await expect(page.locator("[data-race-you]")).toHaveAttribute("data-quarter", "0");
+      await expect(page.locator("[data-race-you]")).toHaveAttribute("data-percent", "0");
+      await expect(page.locator("[data-race-spacex]")).toHaveAttribute("data-percent", "0");
+
+      const you = await page.locator("[data-race-you]").boundingBox();
+      const track = await page.locator(".mw-race-track").boundingBox();
+      expect(you, "You marker has a box").not.toBeNull();
+      expect(track, "race track has a box").not.toBeNull();
+      const youCenter = you!.x + you!.width / 2;
+      expect(youCenter, "You marker starts at the left of the bar").toBeLessThanOrEqual(
+        track!.x + 18,
+      );
+
+      await expect(page.locator('[data-card="resources"] strong')).toHaveText("Hire crew");
+      await expect(page.locator('[data-card="factory"] strong')).toHaveText("Clear bottleneck");
+      await expect(page.locator('[data-card="question"] strong')).toHaveText("Ask if needed");
+      await expect(page.locator('[data-card="simplify"] strong')).toHaveText("Simplify");
+      await expect(page.locator('[data-card="accelerate"] strong')).toHaveText("Speed up");
+      await expect(page.locator('[data-card="automate"] strong')).toHaveText("Automate");
+
+      if (vp.width <= 420) {
+        await expect(page.locator('[data-race-pin="1"] .mw-race-pin-short')).toBeVisible();
+        await expect(page.locator('[data-race-pin="1"]')).toHaveAttribute(
+          "aria-label",
+          "Merlin 1A, SpaceX Q1 2006",
+        );
+      }
+
+      await assertRaceClearOfPlay(page, vp.name);
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
+
+  test("card titles evolve after Era 1 qualifies", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await expect(page.locator('[data-card="resources"] strong')).toHaveText("Hire crew");
+
+    const clickCard = async (id: string) => {
+      await resolveEvents(page);
+      await page.locator(`[data-card="${id}"]`).click();
+    };
+    const hotFire = async () => {
+      await resolveEvents(page);
+      await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+      const before = await page.locator(".mw-stat").nth(1).innerText();
+      await page.locator("#mw-cta").click();
+      await expect(page.locator(".mw-stat").nth(1)).not.toHaveText(before);
+      await resolveEvents(page);
+    };
+
+    await clickCard("resources");
+    await clickCard("resources");
+    await hotFire();
+    await clickCard("factory");
+    await clickCard("factory");
+    await hotFire();
+    for (let i = 0; i < 24; i++) {
+      await resolveEvents(page);
+      const progress = await page.locator(".mw-gauges").innerText();
+      if (progress.includes("100%")) break;
+      const movesLeft = await page.locator(".mw-gauges").innerText();
+      if (movesLeft.includes("0 Moves left")) {
+        await hotFire();
+      } else {
+        await clickCard("simplify");
+      }
+    }
+    await expect(page.locator(".mw-gauges")).toContainText("100%");
+    await hotFire();
+    await expect(page.locator(".mw-fig-badge")).toHaveText("FIG. 2 · MERLIN 1D");
+    await expect(page.locator('[data-card="resources"] strong')).toHaveText("Add welders");
+    await expect(page.locator('[data-card="factory"] strong')).toHaveText("Clear weld queue");
+    await expect(page.locator('[data-card="question"] strong')).toHaveText("Ask if a bolt is needed");
+    await expect(page.locator("#mw-race")).toContainText("You: Merlin 1D");
+    await expect(page.locator("[data-race-qual='1']")).toHaveCount(1);
+    await assertRaceClearOfPlay(page, "era 2 phone");
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("reduced motion keeps race markers from sliding", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#motor-works-root")).toHaveClass(/is-reduced-motion/);
+    const transition = await page
+      .locator("[data-race-you]")
+      .evaluate((el) => getComputedStyle(el).transitionProperty);
+    expect(transition === "none" || transition === "all 0s ease 0s" || !transition.includes("left")).toBeTruthy();
+  });
 });
