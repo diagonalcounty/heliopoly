@@ -7,6 +7,7 @@
   display: flex;
   align-items: stretch;
   justify-content: stretch;
+  padding: 0;
   background: #070b16;
   color: #e8eefc;
   overflow: hidden;
@@ -31,6 +32,7 @@
 
 #motor-works-root .mw-play,
 #motor-works-root .mw-start,
+#motor-works-root .mw-assembly,
 #motor-works-root .mw-victory {
   overflow-x: hidden;
   overflow-y: auto;
@@ -61,10 +63,14 @@
 #motor-works-root .mw-exit,
 #motor-works-root .mw-mute,
 #motor-works-root .mw-primary,
+#motor-works-root .mw-secondary,
+#motor-works-root .mw-skip,
 #motor-works-root .mw-card,
 #motor-works-root .mw-node,
 #motor-works-root .mw-speed-btn,
-#motor-works-root .mw-event-option {
+#motor-works-root .mw-event-option,
+#motor-works-root .mw-socket,
+#motor-works-root .mw-assembly-part {
   min-width: 44px;
   min-height: 44px;
   border-radius: 10px;
@@ -86,6 +92,17 @@
   border-color: #ffc857;
   font-weight: 800;
   padding: 0 18px;
+}
+
+#motor-works-root .mw-secondary,
+#motor-works-root .mw-skip {
+  padding: 0 14px;
+  font-weight: 700;
+}
+
+#motor-works-root .mw-skip {
+  border-color: #6ec8ff;
+  color: #6ec8ff;
 }
 
 #motor-works-root .mw-hero-stage {
@@ -734,7 +751,206 @@
   width: 100%;
 }
 
+#motor-works-root .mw-assembly-copy {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 1;
+  padding-bottom: 6px;
+}
+
+#motor-works-root .mw-assembly-copy h1 {
+  margin: 8px 0 4px;
+  font-size: clamp(1.15rem, 3vw, 1.7rem);
+}
+
+#motor-works-root .mw-assembly-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+
+#motor-works-root .mw-assembly-blueprint {
+  position: relative;
+  width: min(100%, 360px);
+  min-height: 220px;
+  height: 100%;
+  max-height: 460px;
+  border: 1px solid #2a6f9a;
+  background: #071526;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-assembly-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#motor-works-root .mw-flow {
+  position: absolute;
+  left: 50%;
+  top: 10%;
+  bottom: 8%;
+  width: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  z-index: 1;
+}
+
+#motor-works-root .mw-flow-step {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+#motor-works-root .mw-flow-node {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #3d6f8f;
+  background: #0b2236;
+}
+
+#motor-works-root .mw-flow-step.is-lit .mw-flow-node {
+  border-color: #ffc857;
+  background: #ffc857;
+  box-shadow: 0 0 8px rgba(255, 200, 87, 0.7);
+}
+
+#motor-works-root .mw-flow-line {
+  flex: 1 1 auto;
+  width: 2px;
+  margin: 2px 0;
+  background: #234862;
+}
+
+#motor-works-root .mw-flow-line.is-lit {
+  background: linear-gradient(#ffc857, #6ec8ff);
+  background-size: 100% 40%;
+  animation: mw-assembly-flow 1.4s linear infinite;
+}
+
+#motor-works-root.is-reduced-motion .mw-flow-line.is-lit,
+#motor-works-root.is-paused .mw-flow-line.is-lit {
+  animation: none;
+  background: #6ec8ff;
+}
+
+@keyframes mw-assembly-flow {
+  from {
+    background-position: 0 -40%;
+  }
+  to {
+    background-position: 0 140%;
+  }
+}
+
+#motor-works-root .mw-socket {
+  position: absolute;
+  left: 50%;
+  width: min(72%, 220px);
+  transform: translateX(-50%);
+  z-index: 2;
+  border: 1.5px dashed #6ec8ff;
+  background: rgba(7, 21, 38, 0.72);
+  color: #9ad8ff;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+#motor-works-root .mw-socket-turbopump { top: 8%; }
+#motor-works-root .mw-socket-injector { top: 30%; }
+#motor-works-root .mw-socket-chamber { top: 52%; }
+#motor-works-root .mw-socket-nozzle { top: 74%; }
+
+#motor-works-root .mw-socket.is-target {
+  box-shadow: 0 0 0 1px #ffc857, 0 0 12px rgba(255, 200, 87, 0.35);
+  border-color: #ffc857;
+  color: #ffe7a8;
+}
+
+#motor-works-root .mw-socket.is-placed {
+  border-style: solid;
+  border-color: #5ddea0;
+  background: rgba(16, 48, 42, 0.88);
+  color: #d9ffe9;
+  cursor: default;
+}
+
+#motor-works-root .mw-assembly-bin {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#motor-works-root .mw-assembly-part {
+  padding: 0 10px;
+  font-weight: 700;
+  touch-action: none;
+}
+
+#motor-works-root .mw-assembly-part.is-selected {
+  border-color: #ffc857;
+  box-shadow: inset 0 0 0 1px #ffc857;
+  color: #ffe7a8;
+}
+
+#motor-works-root .mw-assembly-summary {
+  margin: 6px 0 0;
+  color: #ffe7a8;
+  font-size: 0.9rem;
+}
+
+#motor-works-root .mw-assembly .mw-primary {
+  width: 100%;
+  margin-top: 8px;
+}
+
+#motor-works-root .mw-assembly-ghost {
+  position: fixed;
+  z-index: 2200;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 10px 12px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border: 1px solid #ffc857;
+  background: rgba(30, 42, 72, 0.94);
+  color: #ffe7a8;
+  font-weight: 700;
+}
+
+#motor-works-root .mw-start-copy .mw-secondary {
+  width: 100%;
+}
+
+@media (min-width: 900px) {
+  #motor-works-root .mw-assembly-bin {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #motor-works-root .mw-assembly-blueprint {
+    width: min(100%, 420px);
+    height: 100%;
+    max-height: 460px;
+  }
+}
+
 @media (max-width: 720px) {
+  #motor-works-root .mw-assembly .mw-top {
+    flex-wrap: wrap;
+  }
+
   #motor-works-root .mw-play-top {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -777,9 +993,15 @@
 
   #motor-works-root .mw-hero-img {
     height: auto;
-    max-height: 42dvh;
+    max-height: 32dvh;
     object-fit: contain;
     object-position: center;
+  }
+
+  #motor-works-root .mw-assembly-blueprint {
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
   }
 
   #motor-works-root .mw-callouts {
@@ -791,6 +1013,14 @@
 }
 
 @media (max-width: 420px) {
+  #motor-works-root .mw-assembly-copy h1 {
+    margin-top: 4px;
+  }
+
+  #motor-works-root .mw-assembly-blueprint {
+    min-height: 220px;
+  }
+
   #motor-works-root .mw-card strong {
     font-size: 0.74rem;
   }

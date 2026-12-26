@@ -10,6 +10,7 @@ import {
 } from "./sim";
 
 export const BEST_STORAGE_KEY = "heliopoly.motorWorks.best.v1";
+export const ASSEMBLY_STORAGE_KEY = "heliopoly.motorWorks.assembly.v1";
 
 export const GAME_SPEEDS: readonly GameSpeed[] = ["quick", "standard", "marathon"];
 
@@ -186,6 +187,27 @@ function writeMap(map: PersonalBestMap, store?: KeyValueStore | null): void {
   if (!kv) return;
   try {
     kv.setItem(BEST_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* quota / private mode / blocked */
+  }
+}
+
+/** Missing, invalid, or unavailable storage means the assembly intro is not done. */
+export function readAssemblyDone(store?: KeyValueStore | null): boolean {
+  const kv = resolveStore(store);
+  if (!kv) return false;
+  try {
+    return kv.getItem(ASSEMBLY_STORAGE_KEY) === "done";
+  } catch {
+    return false;
+  }
+}
+
+export function writeAssemblyDone(store?: KeyValueStore | null): void {
+  const kv = resolveStore(store);
+  if (!kv) return;
+  try {
+    kv.setItem(ASSEMBLY_STORAGE_KEY, "done");
   } catch {
     /* quota / private mode / blocked */
   }
