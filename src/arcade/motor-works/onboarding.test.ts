@@ -62,7 +62,7 @@ assert(
     deletedPart: false,
     canStillDelete: false,
   }) === "hotfire",
-  "if no AP remains to delete, coach skips ahead to Hot-Fire",
+  "if no Moves remain to delete, coach skips ahead to Hot-Fire",
 );
 
 assert(

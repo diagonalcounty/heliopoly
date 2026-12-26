@@ -198,6 +198,7 @@
   padding: 4px 6px;
   border: 1px solid #2a3555;
   background: #10182c;
+  position: relative;
 }
 
 #motor-works-root .mw-stat span {
@@ -268,6 +269,81 @@
   padding: 4px 6px;
   background: #10182c;
   border: 1px solid #2a3555;
+  position: relative;
+}
+
+#motor-works-root .mw-delta-pop {
+  position: absolute;
+  right: 3px;
+  top: 1.05rem;
+  z-index: 3;
+  pointer-events: none;
+  padding: 0 2px;
+  background: rgba(16, 24, 44, 0.92);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #5ddea0;
+  white-space: nowrap;
+  animation: mw-delta-pop 1200ms ease-out forwards;
+}
+
+#motor-works-root .mw-delta-pop.is-neg {
+  color: #ff6b7a;
+}
+
+#motor-works-root.is-reduced-motion .mw-delta-pop {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes mw-delta-pop {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+#motor-works-root .mw-next-goal {
+  flex: 0 0 auto;
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px solid #2a3555;
+  background: #10182c;
+}
+
+#motor-works-root .mw-next-goal-label {
+  margin: 0;
+  font-size: 0.64rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9aa8c7;
+}
+
+#motor-works-root .mw-next-goal-motor,
+#motor-works-root .mw-next-goal-build {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #e8eefc;
+}
+
+#motor-works-root .mw-next-goal-gates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.72rem;
+  color: #c5d0ea;
 }
 
 #motor-works-root .mw-factory {
@@ -526,6 +602,8 @@
 
 #motor-works-root .mw-card strong {
   font-size: 0.8rem;
+  white-space: nowrap;
+  max-width: 100%;
 }
 
 #motor-works-root .mw-card span {
@@ -713,8 +791,18 @@
 }
 
 @media (max-width: 420px) {
+  #motor-works-root .mw-card strong {
+    font-size: 0.74rem;
+  }
+
   #motor-works-root .mw-card span {
     display: none;
+  }
+
+  #motor-works-root .mw-next-goal-motor,
+  #motor-works-root .mw-next-goal-build,
+  #motor-works-root .mw-next-goal-gates {
+    font-size: 0.68rem;
   }
 
   #motor-works-root .mw-hint,

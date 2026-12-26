@@ -15,6 +15,17 @@ import {
 } from "./cues";
 import { factoryStations } from "./factory";
 import {
+  GAUGE_POP_MS,
+  engineGateLabel,
+  gaugeDeltas,
+  hasGaugeDelta,
+  movesLeftLabel,
+  movesReadyLabel,
+  nextEngineGoal,
+  signedDeltaLabel,
+  type GaugeDeltas,
+} from "./feedback";
+import {
   coachSentence,
   dismissOnboardingSession,
   noteFirstHotFire,
@@ -91,33 +102,33 @@ const CARD_COPY: Record<
 > = {
   resources: {
     family: "Resources & Crew",
-    title: "Hire the crew",
-    blurb: "Spend 10 Budget. More thrust. The motor pushes harder.",
+    title: "Hire crew",
+    blurb: "Spend 10 Budget. Thrust goes up.",
   },
   factory: {
     family: "Factory Floor",
-    title: "Clear a bottleneck",
-    blurb: "Spend 8 Budget. A bottleneck is a slow spot. Flow goes up.",
+    title: "Clear bottleneck",
+    blurb: "Spend 8 Budget. Flow goes up.",
   },
   question: {
     family: "5-Step Flow",
-    title: "Question Requirement",
+    title: "Ask if needed",
     blurb: "Ask if a part is truly needed. Reliability +4.",
   },
   simplify: {
     family: "5-Step Flow",
     title: "Simplify",
-    blurb: "Make the path simpler so work moves faster.",
+    blurb: "Make the path simpler. Flow goes up.",
   },
   accelerate: {
     family: "5-Step Flow",
-    title: "Accelerate",
-    blurb: "Spend 6 Budget. Speed up the factory floor.",
+    title: "Speed up",
+    blurb: "Spend 6 Budget. The factory works faster.",
   },
   automate: {
     family: "5-Step Flow",
     title: "Automate",
-    blurb: "Spend 12 Budget. Delete a spare part first, or the waste locks in.",
+    blurb: "Spend 12 Budget. Remove a spare part first.",
   },
 };
 
@@ -189,8 +200,13 @@ export function openMotorWorks(opts: MountOpts): void {
   let shownPlate = eraPlateSrc(1);
   let playedCardThisTurn = false;
   let deletedPartThisTurn = false;
-  const startQuarterStatus = (forSpeed: GameSpeed) =>
-    `You have ${speedParams(forSpeed).apPerQuarter} action points this quarter. Build the motor, then Hot-Fire.`;
+  let pendingGaugePops: GaugeDeltas | null = null;
+  let gaugePopTimer: number | null = null;
+  const startQuarterStatus = (forSpeed: GameSpeed) => {
+    const n = speedParams(forSpeed).apPerQuarter;
+    const moves = n === 1 ? "1 Move" : `${n} Moves`;
+    return `You have ${moves} this quarter. Build the motor, then Hot-Fire.`;
+  };
   let status = startQuarterStatus(speed);
 
   preloadPlates();
@@ -210,10 +226,67 @@ export function openMotorWorks(opts: MountOpts): void {
     }
   };
 
+  const clearGaugePopTimer = () => {
+    if (gaugePopTimer != null) {
+      window.clearTimeout(gaugePopTimer);
+      gaugePopTimer = null;
+    }
+  };
+
+  const clearGaugePops = () => {
+    clearGaugePopTimer();
+    pendingGaugePops = null;
+    root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
+  };
+
+  const queueGaugePops = (before: typeof state, after: typeof state) => {
+    const deltas = gaugeDeltas(before, after);
+    if (!hasGaugeDelta(deltas)) {
+      clearGaugePops();
+      return;
+    }
+    pendingGaugePops = deltas;
+    clearGaugePopTimer();
+    gaugePopTimer = window.setTimeout(() => {
+      gaugePopTimer = null;
+      pendingGaugePops = null;
+      if (document.body.contains(root)) {
+        root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
+      }
+    }, GAUGE_POP_MS);
+  };
+
+  const paintGaugePops = () => {
+    root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
+    if (!pendingGaugePops) return;
+    const pops: Array<{ selector: string; delta: number; label: string }> = [
+      { selector: '[data-gauge="thrust"]', delta: pendingGaugePops.thrust, label: "Thrust" },
+      { selector: '[data-gauge="flow"]', delta: pendingGaugePops.flow, label: "Flow" },
+      {
+        selector: '[data-gauge="reliability"]',
+        delta: pendingGaugePops.reliability,
+        label: "Reliability",
+      },
+      { selector: '[data-gauge="build"]', delta: pendingGaugePops.build, label: "Build" },
+      { selector: '[data-stat="budget"]', delta: pendingGaugePops.budget, label: "Budget" },
+    ];
+    for (const pop of pops) {
+      if (pop.delta === 0) continue;
+      const host = root.querySelector(pop.selector);
+      if (!host) continue;
+      const el = document.createElement("span");
+      el.className = pop.delta < 0 ? "mw-delta-pop is-neg" : "mw-delta-pop";
+      el.textContent = pop.delta > 0 ? `+${pop.delta}` : `−${Math.abs(pop.delta)}`;
+      el.setAttribute("aria-label", signedDeltaLabel(pop.delta, pop.label));
+      host.appendChild(el);
+    }
+  };
+
   const close = () => {
     if (!active) return;
     abort.abort();
     clearPlumeTimer();
+    clearGaugePops();
     teardownMotorAudio();
     dismissOnboardingSession();
     root.remove();
@@ -270,6 +343,7 @@ export function openMotorWorks(opts: MountOpts): void {
     playedCardThisTurn = false;
     deletedPartThisTurn = false;
     firing = false;
+    clearGaugePops();
     status = "Tap a card or a spare part. Hot-Fire ends the quarter.";
     render();
   };
@@ -284,12 +358,12 @@ export function openMotorWorks(opts: MountOpts): void {
 
   const speedHint = (forSpeed: GameSpeed): string => {
     if (forSpeed === "quick") {
-      return "Quick: 3 action points each quarter, cheaper builds, and a safer Reliability line.";
+      return "Quick: 3 Moves each quarter, cheaper builds, and a safer Reliability line.";
     }
     if (forSpeed === "marathon") {
-      return "Marathon: slower builds, tighter Budget, and one extra factory choice in each era.";
+      return "Marathon: 2 Moves each quarter, slower builds, tighter Budget, and one extra factory choice in each era.";
     }
-    return "Standard: the original pace. 2 action points each quarter.";
+    return "Standard: the original pace. 2 Moves each quarter.";
   };
 
   const renderStart = () => {
@@ -397,10 +471,11 @@ export function openMotorWorks(opts: MountOpts): void {
     const plateSrc = plateReady(eraPlateSrc(state.era))
       ? eraPlateSrc(state.era)
       : shownPlate;
+    const goal = nextEngineGoal(state);
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
-          <div class="mw-stat"><span>Budget</span><strong>${state.budget}</strong></div>
+          <div class="mw-stat" data-stat="budget"><span>Budget</span><strong>${state.budget}</strong></div>
           <div class="mw-stat"><span>Date</span><strong>${formatQuarter(state.quarterIndex)}</strong></div>
           <div class="mw-stat"><span>Era</span><strong>${state.era} · ${era.motor}</strong></div>
           <div class="mw-stat"><span>SpaceX</span><strong>${deltaLabel(delta)}</strong></div>
@@ -420,11 +495,21 @@ export function openMotorWorks(opts: MountOpts): void {
           }).join("")}
         </ol>
         <div class="mw-gauges" aria-label="Motor gauges">
-          <div><span>Thrust</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
-          <div><span>Flow</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
-          <div><span>Reliability</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
-          <div><span>Build</span><b>${state.progress}%</b><i>${state.ap} AP left</i></div>
+          <div data-gauge="thrust"><span>Thrust</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
+          <div data-gauge="flow"><span>Flow</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
+          <div data-gauge="reliability"><span>Reliability</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
+          <div data-gauge="build"><span>Build</span><b>${state.progress}%</b><i>${movesLeftLabel(state.ap)}</i></div>
         </div>
+        <section class="mw-next-goal" id="mw-next-goal" aria-label="Next Engine Goal">
+          <p class="mw-next-goal-label">Next Engine Goal</p>
+          <p class="mw-next-goal-motor">Next engine: ${goal.motor}</p>
+          <p class="mw-next-goal-build">Build ${goal.progress}%</p>
+          <ul class="mw-next-goal-gates">
+            <li>${engineGateLabel("Thrust", goal.thrust)}</li>
+            <li>${engineGateLabel("Flow", goal.flow)}</li>
+            <li>${engineGateLabel("Reliability", goal.reliability)}</li>
+          </ul>
+        </section>
         <div class="mw-factory" aria-label="Factory floor: Foundry to 3D Printers to Assembly to Test Stand">
           ${stations
             .map(
@@ -492,6 +577,7 @@ export function openMotorWorks(opts: MountOpts): void {
     const plateImg = root.querySelector<HTMLImageElement>(".mw-plate-img");
     if (plateImg) bindPlate(plateImg, state.era);
     bindEventCard();
+    paintGaugePops();
 
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
@@ -500,12 +586,14 @@ export function openMotorWorks(opts: MountOpts): void {
         () => {
           unlockMotorAudio();
           const card = btn.dataset.card as ActionCardId;
+          const before = state;
           const next = playCard(state, card);
           if (next === state) {
-            status = "That card needs more Budget or an action point.";
+            status = "That card needs more Budget or a Move.";
           } else {
             const wasted =
               next.fiveStep.lockedInWaste > state.fiveStep.lockedInWaste;
+            queueGaugePops(before, next);
             state = next;
             playedCardThisTurn = true;
             if (card === "automate" && wasted) {
@@ -513,7 +601,7 @@ export function openMotorWorks(opts: MountOpts): void {
             } else if (card === "factory") {
               status = "Bottleneck cleared. Flow is how fast the factory can work.";
             } else {
-              status = `${CARD_COPY[card].title} done. ${state.ap} AP left.`;
+              status = `${CARD_COPY[card].title} done. ${movesLeftLabel(state.ap)}`;
             }
           }
           render();
@@ -528,16 +616,19 @@ export function openMotorWorks(opts: MountOpts): void {
           unlockMotorAudio();
           const id = Number(btn.dataset.part) as PartId;
           const part = partById(id);
+          const before = state;
           const next = deletePart(state, id);
           if (next === state) {
-            status = "You can delete up to 3 parts this era, and you need an action point.";
+            status = "You can delete up to 3 parts this era, and you need a Move.";
           } else if (!part.optional) {
+            queueGaugePops(before, next);
             state = next;
             deletedPartThisTurn = true;
             playMotorCue("partDelete");
             motorHaptic("partDelete");
             status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
           } else {
+            queueGaugePops(before, next);
             state = next;
             deletedPartThisTurn = true;
             playMotorCue("partDelete");
@@ -554,8 +645,10 @@ export function openMotorWorks(opts: MountOpts): void {
       () => {
         unlockMotorAudio();
         if (state.rud) {
+          const before = state;
           const next = restorePart(state);
           if (next !== state) {
+            queueGaugePops(before, next);
             state = next;
             status = "Part restored. Reliability is back up. You can Hot-Fire again.";
           }
@@ -563,6 +656,7 @@ export function openMotorWorks(opts: MountOpts): void {
           return;
         }
         if (!canHotFire(state) || firing) return;
+        const before = state;
         const beforeEra = state.era;
         const beforeRud = state.rud;
         const next = hotFire(state);
@@ -570,6 +664,7 @@ export function openMotorWorks(opts: MountOpts): void {
         const didRud = next.rud && !beforeRud;
         const qualified = next.era !== beforeEra || next.phase === "victory";
         firing = !didRud;
+        queueGaugePops(before, next);
         state = next;
         noteFirstHotFire();
         playedCardThisTurn = false;
@@ -594,7 +689,7 @@ export function openMotorWorks(opts: MountOpts): void {
             shownPlate = eraPlateSrc(beforeEra);
             status = `${eraBenchmark(beforeEra).motor} qualified. Next motor: ${eraBenchmark(next.era).motor}.`;
           } else {
-            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${state.ap} AP ready.`;
+            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
           }
         }
         if (state.pendingEvent) {
@@ -656,10 +751,12 @@ export function openMotorWorks(opts: MountOpts): void {
             render();
             return;
           }
+          const before = state;
           const next = resolveEvent(state, id);
           if (next === state) {
             status = "That choice needs more Budget.";
           } else {
+            queueGaugePops(before, next);
             state = next;
             if (state.pendingEvent) {
               const pending = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
@@ -718,6 +815,7 @@ export function openMotorWorks(opts: MountOpts): void {
       if (paused) {
         firing = false;
         clearPlumeTimer();
+        clearGaugePops();
         pauseMotorAudio();
       } else {
         resumeMotorAudio();

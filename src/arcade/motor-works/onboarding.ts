@@ -38,7 +38,7 @@ export function onboardingStep(opts: {
 export function coachSentence(step: CoachStep): string {
   switch (step) {
     case "card":
-      return "Tap a card to spend 1 action point and build the motor.";
+      return "Tap a card to spend 1 Move and build the motor.";
     case "delete":
       return "Tap a gold spare part on the motor to delete it.";
     case "hotfire":

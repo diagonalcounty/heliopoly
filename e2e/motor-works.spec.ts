@@ -103,7 +103,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await expect(page.locator(".mw-node")).toHaveCount(9);
       await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
       await expect(page.locator(".mw-play-top")).toContainText("Budget");
-      await expect(page.locator(".mw-gauges")).toContainText("3 AP left");
+      await expect(page.locator(".mw-gauges")).toContainText("3 Moves left");
 
       await expect(page.locator(".mw-factory")).toBeVisible();
       await expect(page.locator(".mw-station")).toHaveCount(4);
@@ -115,7 +115,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await expect(page.locator(".mw-station.is-bottleneck")).toContainText("BOTTLENECK");
 
       await expect(page.locator("#mw-coach")).toHaveText(
-        "Tap a card to spend 1 action point and build the motor.",
+        "Tap a card to spend 1 Move and build the motor.",
       );
 
       const card = page.locator('[data-card="simplify"]');
@@ -167,7 +167,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await chooseSpeed(page, "standard");
     await page.locator("#mw-start").click();
     await assertPlateLoaded(page, ERA_PLATES[0]);
-    await expect(page.locator(".mw-gauges")).toContainText("2 AP left");
+    await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
 
     const clickCard = async (id: string) => {
       await resolveEvents(page);
@@ -193,7 +193,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       const progress = await page.locator(".mw-gauges").innerText();
       if (progress.includes("100%")) break;
       const apLeft = await page.locator(".mw-gauges").innerText();
-      if (apLeft.includes("0 AP left")) {
+      if (apLeft.includes("0 Moves left")) {
         await hotFire();
       } else {
         await clickCard("simplify");
@@ -270,7 +270,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     expect(animation === "none" || animation === "").toBeTruthy();
   });
 
-  test("speed selection stays on the Start Screen and Standard keeps 2 AP", async ({
+  test("speed selection stays on the Start Screen and Standard keeps 2 Moves", async ({
     page,
   }) => {
     const errors = await collectConsoleErrors(page);
@@ -283,7 +283,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await expect(page.locator("#mw-speed-hint")).toContainText("Marathon");
     await chooseSpeed(page, "standard");
     await page.locator("#mw-start").click();
-    await expect(page.locator(".mw-gauges")).toContainText("2 AP left");
+    await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
     await expect(page.locator(".mw-play-top")).toContainText("100");
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
@@ -298,7 +298,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     for (let i = 0; i < 20; i++) {
       if ((await page.locator("#mw-event").count()) > 0) break;
       const gauges = await page.locator(".mw-gauges").innerText();
-      if (gauges.includes("0 AP left")) {
+      if (gauges.includes("0 Moves left")) {
         await page.locator("#mw-cta").click();
         await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
       } else {
@@ -377,4 +377,92 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await assertNoHorizontalOverflow(page);
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
+
+  for (const vp of [
+    { name: "phone", width: 390, height: 844 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`plain-language Moves, gauge pop, and next-engine goal at ${vp.name}`, async ({
+      page,
+    }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+      await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
+
+      const pageText = await page.locator("#motor-works-root").innerText();
+      expect(pageText, "player-facing Motor Works text has no AP").not.toMatch(/\bAP\b/);
+
+      await expect(page.locator('[data-card="question"] strong')).toHaveText("Ask if needed");
+      const questionTitle = page.locator('[data-card="question"] strong');
+      const titleFits = await questionTitle.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).whiteSpace === "nowrap",
+      );
+      expect(titleFits, "Ask if needed stays on one line").toBe(true);
+
+      for (const id of [
+        "resources",
+        "factory",
+        "question",
+        "simplify",
+        "accelerate",
+        "automate",
+      ] as const) {
+        const title = page.locator(`[data-card="${id}"] strong`);
+        const fits = await title.evaluate(
+          (el) => el.scrollWidth <= el.clientWidth + 1,
+        );
+        expect(fits, `${id} title fits on one line`).toBe(true);
+      }
+
+      await expect(page.locator("#mw-next-goal")).toContainText("Next Engine Goal");
+      await expect(page.locator("#mw-next-goal")).toContainText("Next engine: Merlin 1A");
+      await expect(page.locator("#mw-next-goal")).toContainText("Thrust");
+      await expect(page.locator("#mw-next-goal")).toContainText("Thrust 20 / 30");
+      await expect(page.locator("#mw-next-goal")).toContainText("Reliability Ready");
+
+      await page.locator('[data-card="resources"]').click();
+      await expect(page.locator('[data-gauge="thrust"] .mw-delta-pop')).toContainText("+8");
+      await expect(page.locator('[data-gauge="thrust"] .mw-delta-pop')).toHaveAttribute(
+        "aria-label",
+        "+8 Thrust",
+      );
+      await expect(page.locator("#mw-next-goal")).toContainText("Thrust 28 / 30");
+      await expect(page.locator(".mw-gauges")).toContainText("1 Move left");
+
+      const goal = await page.locator("#mw-next-goal").boundingBox();
+      const cta = await page.locator("#mw-cta").boundingBox();
+      expect(goal, "next-engine goal has a box").not.toBeNull();
+      expect(cta, "Hot-Fire has a box").not.toBeNull();
+      const goalOverlapsCta =
+        goal!.x < cta!.x + cta!.width &&
+        goal!.x + goal!.width > cta!.x &&
+        goal!.y < cta!.y + cta!.height &&
+        goal!.y + goal!.height > cta!.y;
+      expect(goalOverlapsCta, "next-engine goal overlaps Hot-Fire").toBe(false);
+
+      const cards = page.locator(".mw-card");
+      const count = await cards.count();
+      expect(count).toBe(6);
+      for (let i = 0; i < count; i++) {
+        const card = cards.nth(i);
+        const box = await card.boundingBox();
+        const id = await card.getAttribute("data-card");
+        expect(box, `card ${id} has a box`).not.toBeNull();
+        const overlaps =
+          goal!.x < box!.x + box!.width &&
+          goal!.x + goal!.width > box!.x &&
+          goal!.y < box!.y + box!.height &&
+          goal!.y + goal!.height > box!.y;
+        expect(overlaps, `next-engine goal overlaps card ${id}`).toBe(false);
+        expect(box!.height, `card ${id} height`).toBeGreaterThanOrEqual(44);
+      }
+
+      await assertTouchTarget(page, "#mw-cta");
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
 });
