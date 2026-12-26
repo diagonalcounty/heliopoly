@@ -18,7 +18,7 @@ export interface GuideCoach {
 export const GUIDE_WATCH_SENTENCE =
   "Watch the numbers. That move changed the motor.";
 export const GUIDE_SPARE_SENTENCE =
-  "Tap a gold spare part on the motor to delete it.";
+  "Tap a gold spare part, then tap Remove Part.";
 export const GUIDE_HOTFIRE_SENTENCE =
   "Hot-Fire ends the quarter and moves the date forward.";
 export const GUIDE_DATE_SENTENCE =

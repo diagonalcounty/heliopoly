@@ -71,6 +71,39 @@ async function chooseSpeed(page: Page, speed: "quick" | "standard" | "marathon")
   await expect(page.locator(`[data-speed="${speed}"]`)).toHaveAttribute("aria-pressed", "true");
 }
 
+async function inspectPart(page: Page, id: number): Promise<void> {
+  await page.locator(`[data-part="${id}"]`).click();
+  await expect(page.locator("#mw-part-popover")).toBeVisible();
+}
+
+function boxesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+async function playScrollTop(page: Page): Promise<number> {
+  return page.locator(".mw-play").evaluate((el) => el.scrollTop);
+}
+
+async function scrollPlayToCutaway(page: Page): Promise<number> {
+  await page.locator(".mw-cutaway").scrollIntoViewIfNeeded();
+  let top = await playScrollTop(page);
+  if (top <= 0) {
+    top = await page.locator(".mw-play").evaluate((el) => {
+      el.scrollTop = Math.min(Math.max(el.scrollHeight - el.clientHeight, 0), 280);
+      return el.scrollTop;
+    });
+  }
+  return top;
+}
+
+async function removeInspectedPart(page: Page): Promise<void> {
+  await page.locator("#mw-remove-part").click();
+  await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+}
+
 const ASSEMBLY_KEY = "heliopoly.motorWorks.assembly.v1";
 
 async function seedAssemblyDone(page: Page): Promise<void> {
@@ -146,14 +179,17 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await card.click();
       await expect(page.locator("#mw-status")).toContainText("Simplify");
       await expect(page.locator("#mw-coach")).toHaveText(
-        "Tap a gold spare part on the motor to delete it.",
+        "Tap a gold spare part, then tap Remove Part.",
       );
 
       const node = page.locator('[data-part="11"]');
       const nodeBox = await node.boundingBox();
       expect(nodeBox?.height ?? 0).toBeGreaterThanOrEqual(44);
       expect(nodeBox?.width ?? 0).toBeGreaterThanOrEqual(44);
-      await node.click();
+      await inspectPart(page, 11);
+      await expect(page.locator('[data-part="11"] .mw-del')).toHaveCount(0);
+      await expect(page.locator(".mw-part-badge")).toHaveText("SPARE");
+      await removeInspectedPart(page);
       await expect(page.locator('[data-part="11"] .mw-del')).toHaveText("DEL");
       await expect(page.locator("#mw-coach")).toHaveText(
         "Hot-Fire ends the quarter and moves the date forward.",
@@ -534,7 +570,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
 
       await page.locator('[data-card="simplify"]').click();
       await expect(page.locator("#mw-coach")).toHaveText(
-        "Tap a gold spare part on the motor to delete it.",
+        "Tap a gold spare part, then tap Remove Part.",
       );
       await page.locator('[data-card="question"]').click();
       await page.locator('[data-card="accelerate"]').click();
@@ -805,6 +841,221 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await assertNoHorizontalOverflow(page);
     expect(errors, "console errors: " + errors.join(" | ")).toEqual([]);
   });
+
+  for (const vp of [
+    { name: "phone", width: 390, height: 844 },
+    { name: "ipad-landscape", width: 1180, height: 820 },
+    { name: "ipad-portrait", width: 820, height: 1180 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`part popover, RUD boom, and Restore Part at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+      await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+      await inspectPart(page, 11);
+      await expect(page.locator("#mw-part-popover-title")).toHaveText("11 · Sensor bracket");
+      await expect(page.locator(".mw-part-badge")).toHaveText("SPARE");
+      await expect(page.locator(".mw-part-role")).toHaveText(
+        "A sensor bracket holds sensors. The motor can fly without this spare.",
+      );
+      await expect(page.locator(".mw-part-warning")).toHaveCount(0);
+      await expect(page.locator('[data-part="11"] .mw-del')).toHaveCount(0);
+      await expect(page.locator(".mw-gauges")).toContainText("2 Moves left");
+      await assertTouchTarget(page, "#mw-remove-part");
+      await assertTouchTarget(page, "#mw-close-part");
+      const popoverCard = await page.locator(".mw-part-popover-card").boundingBox();
+      expect(popoverCard, "popover card has a box").not.toBeNull();
+      expect(popoverCard!.y, "popover stays on screen").toBeGreaterThanOrEqual(0);
+      expect(
+        popoverCard!.y + popoverCard!.height,
+        "popover stays fully on screen",
+      ).toBeLessThanOrEqual(vp.height + 1);
+      await expect(page.locator('[data-part="11"]')).toBeVisible();
+      await assertNoHorizontalOverflow(page);
+
+      await page.locator("#mw-close-part").click();
+      await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+      await expect(page.locator('[data-part="11"] .mw-del')).toHaveCount(0);
+
+      await inspectPart(page, 11);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+
+      await inspectPart(page, 11);
+      await page.locator("#mw-part-popover").click({ position: { x: 8, y: 8 } });
+      await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+
+      await inspectPart(page, 11);
+      await removeInspectedPart(page);
+      await expect(page.locator('[data-part="11"] .mw-del')).toHaveText("DEL");
+      await expect(page.locator('[data-gauge="flow"]')).toContainText("26");
+      await expect(page.locator('[data-gauge="reliability"]')).toContainText("72");
+
+      await inspectPart(page, 10);
+      await expect(page.locator("#mw-part-popover-title")).toHaveText("10 · Injector");
+      await expect(page.locator(".mw-part-badge")).toHaveText("REQUIRED");
+      await expect(page.locator(".mw-part-warning")).toHaveText(
+        "Removing this will blow up the engine!",
+      );
+      await page.locator("#mw-remove-part").click();
+      await expect(page.locator("#mw-rud-fx")).toBeVisible();
+      await expect(page.locator("#mw-restore-banner")).toHaveText(
+        "The engine blew up. Tap Restore Part to put it back.",
+      );
+      await expect(page.locator("#mw-cta")).toHaveText("Restore Part");
+      await expect(page.locator("#mw-restore-banner")).toBeInViewport();
+      await expect(page.locator("#mw-cta")).toBeInViewport();
+      await expect(page.locator("#mw-status")).toBeHidden();
+      await assertTouchTarget(page, "#mw-cta");
+      await assertNoHorizontalOverflow(page);
+
+      await page.locator("#mw-cta").click();
+      await expect(page.locator("#mw-restore-banner")).toHaveCount(0);
+      await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+      await expect(page.locator('[data-part="10"] .mw-del')).toHaveCount(0);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
+
+  test("blocked Remove Part stays visible and leaves the motor unchanged", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await page.locator('[data-card="simplify"]').click();
+    await page.locator('[data-card="simplify"]').click();
+    await expect(page.locator(".mw-gauges")).toContainText("0 Moves left");
+
+    await inspectPart(page, 11);
+    await expect(page.locator("#mw-remove-part")).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator("#mw-part-reason")).toHaveText("0 moves left — tap Hot-Fire");
+    await page.locator("#mw-remove-part").click({ force: true });
+    await expect(page.locator("#mw-part-popover")).toBeVisible();
+    await expect(page.locator('[data-part="11"] .mw-del')).toHaveCount(0);
+    await expect(page.locator(".mw-gauges")).toContainText("0 Moves left");
+    await page.locator("#mw-close-part").click();
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("reduced motion shows a static RUD stamp and does not shake the cutaway", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await inspectPart(page, 10);
+    await page.locator("#mw-remove-part").click();
+    await expect(page.locator("#motor-works-root")).toHaveClass(/is-rud-stamp/);
+    await expect(page.locator("#mw-rud-stamp")).toHaveText("RUD");
+    await expect(page.locator("#mw-rud-fx")).toHaveCount(0);
+    const shake = await page
+      .locator(".mw-cutaway")
+      .evaluate((el) => getComputedStyle(el).animationName);
+    expect(shake === "none" || shake === "").toBeTruthy();
+    const pulse = await page
+      .locator("#mw-cta")
+      .evaluate((el) => getComputedStyle(el).animationName);
+    expect(pulse === "none" || pulse === "").toBeTruthy();
+    await expect(page.locator("#mw-restore-banner")).toBeVisible();
+    await expect(page.locator("#mw-cta")).toHaveText("Restore Part");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("phone keeps cutaway on screen when the popover opens and a RUD starts", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+
+    const scrolled = await scrollPlayToCutaway(page);
+    expect(scrolled, "phone play view can scroll to the cutaway").toBeGreaterThan(0);
+
+    await inspectPart(page, 11);
+    expect(await playScrollTop(page), "opening the popover keeps play scroll").toBeGreaterThan(0);
+    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    await expect(page.locator('[data-part="11"]')).toBeInViewport();
+    const cutaway = await page.locator(".mw-cutaway").boundingBox();
+    const popover = await page.locator(".mw-part-popover-card").boundingBox();
+    expect(cutaway, "cutaway has a box").not.toBeNull();
+    expect(popover, "popover card has a box").not.toBeNull();
+    expect(
+      cutaway!.y + cutaway!.height,
+      "cutaway stays above the phone popover",
+    ).toBeLessThanOrEqual(popover!.y + 1);
+    await expect(page.locator("#mw-close-part")).toBeFocused();
+
+    await page.locator("#mw-close-part").click();
+    await scrollPlayToCutaway(page);
+    await inspectPart(page, 10);
+    await page.locator("#mw-remove-part").click();
+    await expect(page.locator("#mw-rud-fx")).toBeVisible();
+    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    await expect(page.locator("#mw-rud-fx")).toBeInViewport();
+    await expect(page.locator("#mw-restore-banner")).toBeInViewport();
+    await expect(page.locator("#mw-coach-skip")).toBeHidden();
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  for (const vp of [
+    { name: "ipad-landscape", width: 1180, height: 820 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`wide popover sits beside the cutaway at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+
+      for (const partId of [11, 10] as const) {
+        await inspectPart(page, partId);
+        await expect(page.locator(".mw-cutaway")).toBeInViewport();
+        await expect(page.locator(`[data-part="${partId}"]`)).toBeInViewport();
+        await expect(page.locator(".mw-part-popover-card")).toBeVisible();
+        const cutaway = await page.locator(".mw-cutaway").boundingBox();
+        const plate = await page.locator(".mw-plate").boundingBox();
+        const part = await page.locator(`[data-part="${partId}"]`).boundingBox();
+        const popover = await page.locator(".mw-part-popover-card").boundingBox();
+        expect(cutaway, `${vp.name}: cutaway has a box`).not.toBeNull();
+        expect(plate, `${vp.name}: plate has a box`).not.toBeNull();
+        expect(part, `${vp.name}: part ${partId} has a box`).not.toBeNull();
+        expect(popover, `${vp.name}: popover has a box`).not.toBeNull();
+        expect(
+          boxesOverlap(popover!, cutaway!),
+          `${vp.name}: popover overlaps cutaway while inspecting ${partId}`,
+        ).toBe(false);
+        expect(
+          boxesOverlap(popover!, plate!),
+          `${vp.name}: popover overlaps plate while inspecting ${partId}`,
+        ).toBe(false);
+        expect(
+          boxesOverlap(popover!, part!),
+          `${vp.name}: popover overlaps part ${partId}`,
+        ).toBe(false);
+        expect(popover!.x, `${vp.name}: popover sits beside the cutaway`).toBeGreaterThanOrEqual(
+          cutaway!.x + cutaway!.width - 1,
+        );
+        await page.locator("#mw-close-part").click();
+        await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+      }
+
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
 });
 
 const ASSEMBLY_VIEWPORTS = [
