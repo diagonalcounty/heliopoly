@@ -62,7 +62,9 @@
 #motor-works-root .mw-mute,
 #motor-works-root .mw-primary,
 #motor-works-root .mw-card,
-#motor-works-root .mw-node {
+#motor-works-root .mw-node,
+#motor-works-root .mw-speed-btn,
+#motor-works-root .mw-event-option {
   min-width: 44px;
   min-height: 44px;
   border-radius: 10px;
@@ -533,7 +535,8 @@
 }
 
 #motor-works-root .mw-card:disabled,
-#motor-works-root .mw-primary:disabled {
+#motor-works-root .mw-primary:disabled,
+#motor-works-root .mw-event-option:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -558,6 +561,99 @@
 #motor-works-root .mw-victory-card .mw-fig-badge {
   position: static;
   align-self: flex-start;
+}
+
+#motor-works-root .mw-speed-label,
+#motor-works-root .mw-best {
+  margin: 0;
+  color: #c5d0ea;
+  font-size: 0.88rem;
+}
+
+#motor-works-root .mw-best {
+  color: #6ec8ff;
+}
+
+#motor-works-root .mw-speed {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+#motor-works-root .mw-speed-btn {
+  padding: 0 8px;
+  font-weight: 700;
+}
+
+#motor-works-root .mw-speed-btn.is-selected {
+  background: #ffc857;
+  color: #1a1404;
+  border-color: #ffc857;
+}
+
+#motor-works-root .mw-event {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top, 0px))
+    max(12px, env(safe-area-inset-right, 0px))
+    max(12px, env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  background: rgba(7, 11, 22, 0.78);
+  box-sizing: border-box;
+}
+
+#motor-works-root .mw-event-card {
+  width: min(100%, 520px);
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid #ffc857;
+  background: #10182c;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#motor-works-root .mw-event-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+#motor-works-root .mw-event-card p {
+  margin: 0;
+  color: #c5d0ea;
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+#motor-works-root .mw-event-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+#motor-works-root .mw-event-option strong {
+  font-size: 0.95rem;
+}
+
+#motor-works-root .mw-event-option span {
+  color: #c5d0ea;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+#motor-works-root .mw-victory-card .mw-primary {
+  width: 100%;
 }
 
 @media (max-width: 720px) {

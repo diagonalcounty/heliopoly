@@ -49,7 +49,29 @@ async function assertPlateLoaded(page: Page, src: string): Promise<void> {
     .toBeGreaterThan(0);
 }
 
-test.describe("Arcade Motor Works #391/#392", () => {
+async function assertTouchTarget(page: Page, selector: string): Promise<void> {
+  const box = await page.locator(selector).first().boundingBox();
+  expect(box?.height ?? 0, `${selector} height`).toBeGreaterThanOrEqual(44);
+  expect(box?.width ?? 0, `${selector} width`).toBeGreaterThanOrEqual(44);
+}
+
+async function resolveEvents(page: Page): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    const card = page.locator("#mw-event");
+    if ((await card.count()) === 0) return;
+    const optionB = page.locator('[data-event-option="b"]');
+    if (await optionB.isEnabled()) await optionB.click();
+    else await page.locator('[data-event-option="a"]').click();
+    await expect(page.locator("#mw-event")).toHaveCount(0);
+  }
+}
+
+async function chooseSpeed(page: Page, speed: "quick" | "standard" | "marathon"): Promise<void> {
+  await page.locator(`[data-speed="${speed}"]`).click();
+  await expect(page.locator(`[data-speed="${speed}"]`)).toHaveAttribute("aria-pressed", "true");
+}
+
+test.describe("Arcade Motor Works #391/#392/#393", () => {
   for (const vp of VIEWPORTS) {
     test(`launch, play, overflow, exit at ${vp.name}`, async ({ page }) => {
       const errors = await collectConsoleErrors(page);
@@ -63,6 +85,12 @@ test.describe("Arcade Motor Works #391/#392", () => {
         "/arcade/motor-works/raptor-patent-hero.jpg",
       );
       await expect(page.locator("#mw-start")).toHaveCount(1);
+      await expect(page.locator('[data-speed="quick"]')).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator('[data-speed="standard"]')).toBeVisible();
+      await expect(page.locator('[data-speed="marathon"]')).toBeVisible();
+      await assertTouchTarget(page, '[data-speed="quick"]');
+      await assertTouchTarget(page, '[data-speed="standard"]');
+      await assertTouchTarget(page, '[data-speed="marathon"]');
       await assertNoHorizontalOverflow(page);
 
       const startBox = await page.locator("#mw-start").boundingBox();
@@ -75,6 +103,7 @@ test.describe("Arcade Motor Works #391/#392", () => {
       await expect(page.locator(".mw-node")).toHaveCount(9);
       await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
       await expect(page.locator(".mw-play-top")).toContainText("Budget");
+      await expect(page.locator(".mw-gauges")).toContainText("3 AP left");
 
       await expect(page.locator(".mw-factory")).toBeVisible();
       await expect(page.locator(".mw-station")).toHaveCount(4);
@@ -135,17 +164,22 @@ test.describe("Arcade Motor Works #391/#392", () => {
     const errors = await collectConsoleErrors(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
     await page.locator("#mw-start").click();
     await assertPlateLoaded(page, ERA_PLATES[0]);
+    await expect(page.locator(".mw-gauges")).toContainText("2 AP left");
 
     const clickCard = async (id: string) => {
+      await resolveEvents(page);
       await page.locator(`[data-card="${id}"]`).click();
     };
     const hotFire = async () => {
+      await resolveEvents(page);
       await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
       const before = await page.locator(".mw-stat").nth(1).innerText();
       await page.locator("#mw-cta").click();
       await expect(page.locator(".mw-stat").nth(1)).not.toHaveText(before);
+      await resolveEvents(page);
     };
 
     await clickCard("resources");
@@ -155,6 +189,7 @@ test.describe("Arcade Motor Works #391/#392", () => {
     await clickCard("factory");
     await hotFire();
     for (let i = 0; i < 24; i++) {
+      await resolveEvents(page);
       const progress = await page.locator(".mw-gauges").innerText();
       if (progress.includes("100%")) break;
       const apLeft = await page.locator(".mw-gauges").innerText();
@@ -233,5 +268,113 @@ test.describe("Arcade Motor Works #391/#392", () => {
       .locator(".mw-station.is-bottleneck")
       .evaluate((el) => getComputedStyle(el, "::after").animationName);
     expect(animation === "none" || animation === "").toBeTruthy();
+  });
+
+  test("speed selection stays on the Start Screen and Standard keeps 2 AP", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await expect(page.locator('[data-speed="quick"]')).toHaveAttribute("aria-pressed", "true");
+    await chooseSpeed(page, "standard");
+    await expect(page.locator("#mw-speed-hint")).toContainText("Standard");
+    await chooseSpeed(page, "marathon");
+    await expect(page.locator("#mw-speed-hint")).toContainText("Marathon");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await expect(page.locator(".mw-gauges")).toContainText("2 AP left");
+    await expect(page.locator(".mw-play-top")).toContainText("100");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("decision event modal resolves and keeps 44px options", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+
+    for (let i = 0; i < 20; i++) {
+      if ((await page.locator("#mw-event").count()) > 0) break;
+      const gauges = await page.locator(".mw-gauges").innerText();
+      if (gauges.includes("0 AP left")) {
+        await page.locator("#mw-cta").click();
+        await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+      } else {
+        await page.locator('[data-card="simplify"]').click();
+      }
+    }
+
+    await expect(page.locator("#mw-event")).toBeVisible();
+    await expect(page.locator("#mw-event-title")).toHaveText("McGregor Test-Stand Ramp");
+    await assertTouchTarget(page, '[data-event-option="a"]');
+    await assertTouchTarget(page, '[data-event-option="b"]');
+    await assertNoHorizontalOverflow(page);
+    await page.locator('[data-event-option="b"]').click();
+    await expect(page.locator("#mw-event")).toHaveCount(0);
+    await expect(page.locator("#mw-cta")).toBeVisible();
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("personal best survives close and reopen", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?arcade=motor-works");
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "heliopoly.motorWorks.best.v1",
+        JSON.stringify({
+          quick: {
+            bestQuarterIndex: 88,
+            bestDeltaQuarters: 9,
+            completedAt: "2026-12-26T18:00:00.000Z",
+            bestEraQuarterIndex: [14, 40, 63, 74, 88],
+          },
+        }),
+      );
+    });
+    await page.reload();
+    await page.goto("/?arcade=motor-works");
+    await expect(page.locator("#mw-best")).toContainText("Personal best on Quick");
+    await expect(page.locator("#mw-best")).toContainText("9q ahead");
+    await page.locator("#mw-exit").click();
+    await expect(page.locator("#motor-works-root")).toHaveCount(0);
+    await page.locator('#arcade-root .lab-scenario[data-scenario="motor-works"]').click();
+    await expect(page.locator("#motor-works-root")).toBeVisible();
+    await expect(page.locator("#mw-start")).toBeVisible();
+    await expect(page.locator("#mw-best")).toContainText("Personal best on Quick");
+    await chooseSpeed(page, "standard");
+    await expect(page.locator("#mw-best")).toContainText("No personal best on Standard");
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("desktop Hot-Fire stays below the action cards with no overflow", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    const cta = await page.locator("#mw-cta").boundingBox();
+    expect(cta).not.toBeNull();
+    const cards = page.locator(".mw-card");
+    const count = await cards.count();
+    let lowest = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const box = await cards.nth(i).boundingBox();
+      expect(box).not.toBeNull();
+      lowest = Math.max(lowest, box!.y + box!.height);
+      const overlaps =
+        cta!.x < box!.x + box!.width &&
+        cta!.x + cta!.width > box!.x &&
+        cta!.y < box!.y + box!.height &&
+        cta!.y + cta!.height > box!.y;
+      expect(overlaps).toBe(false);
+    }
+    expect(cta!.y).toBeGreaterThanOrEqual(lowest - 0.5);
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
 });

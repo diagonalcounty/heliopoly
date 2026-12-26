@@ -1,8 +1,23 @@
 /**
- * Motor Works v1 — Beat-the-Timeline simulation (#391).
+ * Motor Works simulation (#391 / #393).
  * Pure, headless, deterministic. No DOM, no timers, no Math.random.
  * Every function returns a new state and never mutates its input.
+ *
+ * createInitialState() defaults to Standard so #391/#392 numbers stay identical.
+ * The Start Screen preselects Quick and passes that speed in.
  */
+
+import {
+  MAIN_EVENT_PROGRESS,
+  MARATHON_EVENT_PROGRESS,
+  canChooseEventOption,
+  decisionEvent,
+  eventCostsWaived,
+  eventOption,
+  type EventKind,
+  type EventOptionId,
+  type PendingEvent,
+} from "./events";
 
 export const START_YEAR = 2002;
 export const AP_PER_QUARTER = 2;
@@ -18,9 +33,57 @@ export const MAX_DELETIONS_PER_ERA = 3;
 export const DELETION_PROGRESS_BONUS = 5;
 export const ERA5_BENCHMARK_QUARTER = 97;
 
+export type GameSpeed = "quick" | "standard" | "marathon";
 export type EraId = 1 | 2 | 3 | 4 | 5;
 export type RunPhase = "playing" | "victory";
 export type FiveStepGrade = "A" | "B" | "C" | "D" | "F";
+
+export interface SpeedParams {
+  id: GameSpeed;
+  label: string;
+  apPerQuarter: number;
+  eraBuildCost: number;
+  startBudget: number;
+  incomePerQuarter: number;
+  safeReliability: number;
+  marathonExtras: boolean;
+}
+
+export const SPEEDS: Record<GameSpeed, SpeedParams> = {
+  quick: {
+    id: "quick",
+    label: "Quick",
+    apPerQuarter: 3,
+    eraBuildCost: 0.75,
+    startBudget: 120,
+    incomePerQuarter: 20,
+    safeReliability: 35,
+    marathonExtras: false,
+  },
+  standard: {
+    id: "standard",
+    label: "Standard",
+    apPerQuarter: 2,
+    eraBuildCost: 1.0,
+    startBudget: 100,
+    incomePerQuarter: 15,
+    safeReliability: 40,
+    marathonExtras: false,
+  },
+  marathon: {
+    id: "marathon",
+    label: "Marathon",
+    apPerQuarter: 2,
+    eraBuildCost: 1.6,
+    startBudget: 80,
+    incomePerQuarter: 10,
+    safeReliability: 50,
+    marathonExtras: true,
+  },
+};
+
+export const DEFAULT_SIM_SPEED: GameSpeed = "standard";
+export const DEFAULT_UI_SPEED: GameSpeed = "quick";
 
 export type ActionCardId =
   | "resources"
@@ -59,6 +122,7 @@ export interface FiveStepTally {
 }
 
 export interface MotorWorksState {
+  speed: GameSpeed;
   quarterIndex: number;
   ap: number;
   budget: number;
@@ -73,6 +137,9 @@ export interface MotorWorksState {
   qualificationQuarters: Partial<Record<EraId, number>>;
   phase: RunPhase;
   fiveStep: FiveStepTally;
+  firedMainEvents: EraId[];
+  firedMarathonEvents: EraId[];
+  pendingEvent: PendingEvent | null;
 }
 
 export const ERAS: readonly EraBenchmark[] = [
@@ -155,6 +222,7 @@ function clampGauge(n: number): number {
 
 function cloneState(state: MotorWorksState): MotorWorksState {
   return {
+    speed: state.speed,
     quarterIndex: state.quarterIndex,
     ap: state.ap,
     budget: state.budget,
@@ -169,7 +237,31 @@ function cloneState(state: MotorWorksState): MotorWorksState {
     qualificationQuarters: { ...state.qualificationQuarters },
     phase: state.phase,
     fiveStep: { ...state.fiveStep },
+    firedMainEvents: state.firedMainEvents.slice(),
+    firedMarathonEvents: state.firedMarathonEvents.slice(),
+    pendingEvent: state.pendingEvent ? { ...state.pendingEvent } : null,
   };
+}
+
+export function isGameSpeed(value: string): value is GameSpeed {
+  return value === "quick" || value === "standard" || value === "marathon";
+}
+
+export function speedParams(speed: GameSpeed): SpeedParams {
+  return SPEEDS[speed];
+}
+
+export function speedParamsOf(state: MotorWorksState): SpeedParams {
+  return SPEEDS[state.speed] ?? SPEEDS.standard;
+}
+
+/** Scale a positive era-build gain by the speed cost multiplier. */
+export function effectiveProgressGain(
+  baseGain: number,
+  costMultiplier: number,
+): number {
+  if (baseGain <= 0) return baseGain;
+  return Math.max(1, Math.floor(baseGain / costMultiplier));
 }
 
 export function eraBenchmark(era: EraId): EraBenchmark {
@@ -240,11 +332,15 @@ export function victoryDelta(state: MotorWorksState): number | null {
   return ERA5_BENCHMARK_QUARTER - q;
 }
 
-export function createInitialState(): MotorWorksState {
+export function createInitialState(
+  speed: GameSpeed = DEFAULT_SIM_SPEED,
+): MotorWorksState {
+  const params = SPEEDS[speed] ?? SPEEDS.standard;
   return {
+    speed: params.id,
     quarterIndex: 0,
-    ap: AP_PER_QUARTER,
-    budget: START_BUDGET,
+    ap: params.apPerQuarter,
+    budget: params.startBudget,
     thrust: START_THRUST,
     flow: START_FLOW,
     reliability: START_RELIABILITY,
@@ -263,16 +359,80 @@ export function createInitialState(): MotorWorksState {
       automate: 0,
       lockedInWaste: 0,
     },
+    firedMainEvents: [],
+    firedMarathonEvents: [],
+    pendingEvent: null,
   };
 }
 
+function eventPaused(state: MotorWorksState): boolean {
+  return state.pendingEvent != null;
+}
+
 function canSpendAp(state: MotorWorksState, cost: number): boolean {
-  return state.phase === "playing" && state.ap >= cost;
+  return state.phase === "playing" && !eventPaused(state) && state.ap >= cost;
 }
 
 function applyProgressGain(state: MotorWorksState, baseGain: number): number {
   if (baseGain <= 0) return clampGauge(state.progress + baseGain);
-  return clampGauge(state.progress + baseGain + progressBonus(state));
+  const scaled = effectiveProgressGain(
+    baseGain,
+    speedParamsOf(state).eraBuildCost,
+  );
+  return clampGauge(state.progress + scaled + progressBonus(state));
+}
+
+function firedList(
+  state: MotorWorksState,
+  kind: EventKind,
+): EraId[] {
+  return kind === "main" ? state.firedMainEvents : state.firedMarathonEvents;
+}
+
+function alreadyFired(
+  state: MotorWorksState,
+  kind: EventKind,
+  era: EraId,
+): boolean {
+  return firedList(state, kind).includes(era);
+}
+
+function maybeQueueEvent(state: MotorWorksState, kind: EventKind, era: EraId): boolean {
+  if (alreadyFired(state, kind, era)) return false;
+  if (!decisionEvent(kind, era)) return false;
+  state.pendingEvent = { kind, era };
+  firedList(state, kind).push(era);
+  return true;
+}
+
+/** Queue the next due event at the start of a quarter. Mutates `state`. */
+export function queueQuarterEventsInPlace(state: MotorWorksState): void {
+  if (state.phase !== "playing" || state.pendingEvent) return;
+  const params = speedParamsOf(state);
+  if (
+    params.marathonExtras &&
+    state.progress >= MARATHON_EVENT_PROGRESS &&
+    maybeQueueEvent(state, "marathon", state.era)
+  ) {
+    return;
+  }
+  if (state.progress >= MAIN_EVENT_PROGRESS) {
+    maybeQueueEvent(state, "main", state.era);
+  }
+}
+
+export function queueQuarterEvents(state: MotorWorksState): MotorWorksState {
+  if (state.phase !== "playing" || state.pendingEvent) return state;
+  const next = cloneState(state);
+  queueQuarterEventsInPlace(next);
+  if (
+    next.pendingEvent == null &&
+    next.firedMainEvents.length === state.firedMainEvents.length &&
+    next.firedMarathonEvents.length === state.firedMarathonEvents.length
+  ) {
+    return state;
+  }
+  return next;
 }
 
 function spendCard(
@@ -365,6 +525,41 @@ export function playCard(
   }
 }
 
+export function resolveEvent(
+  state: MotorWorksState,
+  optionId: EventOptionId,
+): MotorWorksState {
+  if (state.phase !== "playing" || !state.pendingEvent) return state;
+  const pending = state.pendingEvent;
+  const event = decisionEvent(pending.kind, pending.era);
+  if (!event) return state;
+  if (!canChooseEventOption(state.budget, event, optionId)) return state;
+
+  const option = eventOption(event, optionId);
+  const waived = eventCostsWaived(state.budget, event);
+  const next = cloneState(state);
+  const effect = option.effect;
+
+  if (effect.thrust) next.thrust = clampGauge(next.thrust + effect.thrust);
+  if (effect.flow) next.flow = clampGauge(next.flow + effect.flow);
+  if (effect.reliability) {
+    next.reliability = clampGauge(next.reliability + effect.reliability);
+  }
+  if (effect.progress != null) {
+    next.progress = applyProgressGain(next, effect.progress);
+  }
+  if (effect.budget && !waived) {
+    next.budget = Math.max(0, next.budget + effect.budget);
+  }
+  if (effect.lockedInWaste) {
+    next.fiveStep.lockedInWaste += effect.lockedInWaste;
+  }
+
+  next.pendingEvent = null;
+  queueQuarterEventsInPlace(next);
+  return next;
+}
+
 export function deletePart(
   state: MotorWorksState,
   partId: PartId,
@@ -391,22 +586,26 @@ export function deletePart(
 }
 
 function advanceQuarter(state: MotorWorksState): void {
+  const params = speedParamsOf(state);
   state.quarterIndex += 1;
-  state.ap = AP_PER_QUARTER;
-  state.budget += INCOME_PER_QUARTER;
+  state.ap = params.apPerQuarter;
+  state.budget += params.incomePerQuarter;
 }
 
 export function hotFire(state: MotorWorksState): MotorWorksState {
   if (state.phase !== "playing") return state;
   if (state.rud) return state;
+  if (eventPaused(state)) return state;
 
   const next = cloneState(state);
+  const params = speedParamsOf(next);
 
-  if (next.reliability < SAFE_RELIABILITY) {
+  if (next.reliability < params.safeReliability) {
     next.reliability = clampGauge(next.reliability - 10);
     next.progress = clampGauge(next.progress - 15);
     next.rud = true;
     advanceQuarter(next);
+    queueQuarterEventsInPlace(next);
     return next;
   }
 
@@ -423,12 +622,14 @@ export function hotFire(state: MotorWorksState): MotorWorksState {
   }
 
   advanceQuarter(next);
+  queueQuarterEventsInPlace(next);
   return next;
 }
 
 export function restorePart(state: MotorWorksState): MotorWorksState {
   if (state.phase !== "playing") return state;
   if (!state.rud) return state;
+  if (eventPaused(state)) return state;
 
   const next = cloneState(state);
   if (next.deletedParts.length > 0) {
@@ -437,6 +638,16 @@ export function restorePart(state: MotorWorksState): MotorWorksState {
   next.reliability = clampGauge(next.reliability + 15);
   next.rud = false;
   return next;
+}
+
+export function canResolveEvent(
+  state: MotorWorksState,
+  optionId: EventOptionId,
+): boolean {
+  if (state.phase !== "playing" || !state.pendingEvent) return false;
+  const event = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
+  if (!event) return false;
+  return canChooseEventOption(state.budget, event, optionId);
 }
 
 export function canPlayCard(state: MotorWorksState, card: ActionCardId): boolean {
@@ -465,9 +676,16 @@ export function canDeletePart(state: MotorWorksState, partId: PartId): boolean {
 }
 
 export function canHotFire(state: MotorWorksState): boolean {
-  return state.phase === "playing" && !state.rud;
+  return state.phase === "playing" && !state.rud && !eventPaused(state);
 }
 
 export function canRestorePart(state: MotorWorksState): boolean {
-  return state.phase === "playing" && state.rud;
+  return state.phase === "playing" && state.rud && !eventPaused(state);
 }
+
+export type { EventKind, EventOptionId, PendingEvent };
+export {
+  MAIN_EVENTS,
+  MARATHON_EVENTS,
+  decisionEvent,
+} from "./events";
