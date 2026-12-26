@@ -1,47 +1,100 @@
 /**
- * Turn 1 coach (#392). One sentence, three taps, then gone for the session.
+ * Multi-turn visual coach (#397). Replaces the v2 Turn 1 coach.
+ * One sentence at a time across quarter index 0–2. No DOM.
  */
+import { resolveStore, type KeyValueStore } from "./storage";
 
-export type CoachStep = "card" | "delete" | "hotfire";
+export const GUIDE_STORAGE_KEY = "heliopoly.motorWorks.guide.v1";
+export const GUIDE_DISMISSED_VALUE = "dismissed";
 
-let sessionDismissed = false;
-let hotFiredThisSession = false;
+export type GuideStep = "pick" | "watch" | "spare" | "hotfire" | "date";
+export type GuideGauge = "thrust" | "flow" | "reliability" | "build";
 
-export function resetOnboardingSession(): void {
-  sessionDismissed = false;
-  hotFiredThisSession = false;
+export interface GuideCoach {
+  step: GuideStep;
+  sentence: string;
 }
 
-/** Leaving Motor Works ends Turn 1 coaching for the rest of this page session. */
-export function dismissOnboardingSession(): void {
-  sessionDismissed = true;
+export const GUIDE_WATCH_SENTENCE =
+  "Watch the numbers. That move changed the motor.";
+export const GUIDE_SPARE_SENTENCE =
+  "Tap a gold spare part on the motor to delete it.";
+export const GUIDE_HOTFIRE_SENTENCE =
+  "Hot-Fire ends the quarter and moves the date forward.";
+export const GUIDE_DATE_SENTENCE =
+  "See if you are ahead of SpaceX's date for this engine.";
+
+export function pickMovesSentence(moves: number): string {
+  return `Pick a move. You can make ${moves} this quarter.`;
 }
 
-export function noteFirstHotFire(): void {
-  hotFiredThisSession = true;
-  sessionDismissed = true;
-}
-
-export function onboardingStep(opts: {
-  quarterIndex: number;
-  playedCard: boolean;
-  deletedPart: boolean;
-  canStillDelete: boolean;
-}): CoachStep | null {
-  if (sessionDismissed || hotFiredThisSession) return null;
-  if (opts.quarterIndex !== 0) return null;
-  if (!opts.playedCard) return "card";
-  if (!opts.deletedPart && opts.canStillDelete) return "delete";
-  return "hotfire";
-}
-
-export function coachSentence(step: CoachStep): string {
-  switch (step) {
-    case "card":
-      return "Tap a card to spend 1 Move and build the motor.";
-    case "delete":
-      return "Tap a gold spare part on the motor to delete it.";
-    case "hotfire":
-      return "Tap Hot-Fire to test the motor and finish this quarter.";
+export function isGuideDismissed(store?: KeyValueStore | null): boolean {
+  const kv = resolveStore(store);
+  if (!kv) return false;
+  try {
+    return kv.getItem(GUIDE_STORAGE_KEY) === GUIDE_DISMISSED_VALUE;
+  } catch {
+    return false;
   }
+}
+
+export function dismissGuide(store?: KeyValueStore | null): void {
+  const kv = resolveStore(store);
+  if (!kv) return;
+  try {
+    kv.setItem(GUIDE_STORAGE_KEY, GUIDE_DISMISSED_VALUE);
+  } catch {
+    /* quota / private mode / blocked */
+  }
+}
+
+export function clearGuideDismissal(store?: KeyValueStore | null): void {
+  const kv = resolveStore(store);
+  if (!kv) return;
+  try {
+    kv.setItem(GUIDE_STORAGE_KEY, "");
+  } catch {
+    /* quota / private mode / blocked */
+  }
+}
+
+export function guideCoach(opts: {
+  dismissed: boolean;
+  quarterIndex: number;
+  movesLeft: number;
+  movesMadeThisQuarter: number;
+  awaitingDateCheck: boolean;
+  quarter0SparePending: boolean;
+}): GuideCoach | null {
+  if (opts.dismissed) return null;
+  if (opts.awaitingDateCheck) {
+    return { step: "date", sentence: GUIDE_DATE_SENTENCE };
+  }
+  if (opts.quarterIndex < 0 || opts.quarterIndex > 2) return null;
+  if (opts.movesMadeThisQuarter <= 0) {
+    return { step: "pick", sentence: pickMovesSentence(opts.movesLeft) };
+  }
+  if (opts.movesLeft <= 0) {
+    return { step: "hotfire", sentence: GUIDE_HOTFIRE_SENTENCE };
+  }
+  if (opts.quarterIndex === 0 && opts.quarter0SparePending) {
+    return { step: "spare", sentence: GUIDE_SPARE_SENTENCE };
+  }
+  if (opts.movesMadeThisQuarter === 1) {
+    return { step: "watch", sentence: GUIDE_WATCH_SENTENCE };
+  }
+  return { step: "hotfire", sentence: GUIDE_HOTFIRE_SENTENCE };
+}
+
+export function changedGuideGauge(deltas: {
+  thrust: number;
+  flow: number;
+  reliability: number;
+  build: number;
+}): GuideGauge | null {
+  if (deltas.thrust !== 0) return "thrust";
+  if (deltas.flow !== 0) return "flow";
+  if (deltas.reliability !== 0) return "reliability";
+  if (deltas.build !== 0) return "build";
+  return null;
 }
