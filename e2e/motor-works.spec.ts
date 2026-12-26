@@ -71,7 +71,28 @@ async function chooseSpeed(page: Page, speed: "quick" | "standard" | "marathon")
   await expect(page.locator(`[data-speed="${speed}"]`)).toHaveAttribute("aria-pressed", "true");
 }
 
+const ASSEMBLY_KEY = "heliopoly.motorWorks.assembly.v1";
+
+async function seedAssemblyDone(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    try {
+      localStorage.setItem(key, "done");
+    } catch {
+      /* private mode */
+    }
+  }, ASSEMBLY_KEY);
+}
+
+async function placeByTap(page: Page, partId: string): Promise<void> {
+  await page.locator(`[data-assembly-part="${partId}"]`).click();
+  await page.locator(`[data-socket="${partId}"]`).click();
+  await expect(page.locator(`[data-socket="${partId}"]`)).toHaveClass(/is-placed/);
+}
+
 test.describe("Arcade Motor Works #391/#392/#393", () => {
+  test.beforeEach(async ({ page }) => {
+    await seedAssemblyDone(page);
+  });
   for (const vp of VIEWPORTS) {
     test(`launch, play, overflow, exit at ${vp.name}`, async ({ page }) => {
       const errors = await collectConsoleErrors(page);
@@ -465,4 +486,182 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
     });
   }
+});
+
+const ASSEMBLY_VIEWPORTS = [
+  { name: "phone", width: 390, height: 844 },
+  { name: "ipad-portrait", width: 820, height: 1180 },
+  { name: "ipad-landscape", width: 1180, height: 820 },
+  { name: "wide", width: 1280, height: 800 },
+] as const;
+
+const TEACH = {
+  turbopump: "The turbopump pushes fuel and oxygen into the motor.",
+  injector: "The injector sprays that fuel into the chamber.",
+  chamber: "The chamber is where the fuel burns.",
+  nozzle: "The nozzle aims the hot gas down, and that push is thrust.",
+} as const;
+
+test.describe("Motor Works assembly intro #398", () => {
+  for (const vp of ASSEMBLY_VIEWPORTS) {
+    test(`first visit shows 4 sockets and 4 bin parts at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await expect(page.locator("#mw-see-motor")).toHaveText("See how a motor works");
+      await assertTouchTarget(page, "#mw-see-motor");
+      await page.locator("#mw-start").click();
+      await expect(page.locator(".mw-assembly")).toBeVisible();
+      await expect(page.locator("[data-socket]")).toHaveCount(4);
+      await expect(page.locator("[data-assembly-part]")).toHaveCount(4);
+      await expect(page.locator("#mw-assembly-skip")).toBeVisible();
+      await assertTouchTarget(page, "#mw-assembly-skip");
+      for (const id of ["turbopump", "injector", "chamber", "nozzle"] as const) {
+        await assertTouchTarget(page, `[data-socket="${id}"]`);
+        await assertTouchTarget(page, `[data-assembly-part="${id}"]`);
+      }
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
+
+  for (const vp of [
+    { name: "phone", width: 390, height: 844 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`tap and drag snap, wrong socket, and completion at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await page.locator("#mw-start").click();
+      await expect(page.locator(".mw-assembly")).toBeVisible();
+
+      await page.locator('[data-assembly-part="turbopump"]').click();
+      await page.locator('[data-socket="nozzle"]').click();
+      await expect(page.locator("#mw-assembly-status")).toHaveText(
+        "That part goes in the glowing outline with the same name.",
+      );
+      await expect(page.locator('[data-socket="turbopump"]')).not.toHaveClass(/is-placed/);
+      await expect(page.locator('[data-assembly-part="turbopump"]')).toBeVisible();
+
+      await page.locator('[data-socket="turbopump"]').click();
+      await expect(page.locator('[data-socket="turbopump"]')).toHaveClass(/is-placed/);
+      await expect(page.locator("#mw-assembly-status")).toHaveText(TEACH.turbopump);
+      await expect(page.locator('[data-assembly-part="turbopump"]')).toHaveCount(0);
+
+      await page.locator('[data-assembly-part="injector"]').dragTo(page.locator('[data-socket="injector"]'));
+      await expect(page.locator('[data-socket="injector"]')).toHaveClass(/is-placed/);
+      await expect(page.locator("#mw-assembly-status")).toHaveText(TEACH.injector);
+
+      await placeByTap(page, "chamber");
+      await expect(page.locator("#mw-assembly-status")).toHaveText(TEACH.chamber);
+      await placeByTap(page, "nozzle");
+      await expect(page.locator("#mw-assembly-summary")).toHaveText(
+        "Turbopump feeds fuel → Injector sprays → Chamber burns → Nozzle pushes thrust.",
+      );
+      await expect(page.locator("#mw-assembly-done")).toHaveText("Start Turn 1");
+      await assertTouchTarget(page, "#mw-assembly-done");
+      await page.locator("#mw-assembly-done").click();
+      await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+      await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+      await expect
+        .poll(async () => page.evaluate((key) => localStorage.getItem(key), ASSEMBLY_KEY))
+        .toBe("done");
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
+
+  test("Skip reaches Turn 1 and later visits skip assembly", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-assembly-skip")).toBeVisible();
+    await page.locator("#mw-assembly-skip").click();
+    await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await expect
+      .poll(async () => page.evaluate((key) => localStorage.getItem(key), ASSEMBLY_KEY))
+      .toBe("done");
+
+    await page.locator("#mw-exit").click();
+    await expect(page.locator("#motor-works-root")).toHaveCount(0);
+    await page.locator('#arcade-root .lab-scenario[data-scenario="motor-works"]').click();
+    await page.locator("#mw-start").click();
+    await expect(page.locator(".mw-assembly")).toHaveCount(0);
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("See how a motor works replays from Start Screen without wiping a personal best", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?arcade=motor-works");
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "heliopoly.motorWorks.best.v1",
+        JSON.stringify({
+          quick: {
+            bestQuarterIndex: 88,
+            bestDeltaQuarters: 9,
+            completedAt: "2026-12-26T18:00:00.000Z",
+            bestEraQuarterIndex: [14, 40, 63, 74, 88],
+          },
+        }),
+      );
+      localStorage.setItem("heliopoly.motorWorks.assembly.v1", "done");
+    });
+    await page.reload();
+    await page.goto("/?arcade=motor-works");
+    await expect(page.locator("#mw-best")).toContainText("Personal best on Quick");
+    await page.locator("#mw-see-motor").click();
+    await expect(page.locator(".mw-assembly")).toBeVisible();
+    await expect(page.locator("[data-socket]")).toHaveCount(4);
+    await page.locator("#mw-assembly-skip").click();
+    await expect(page.locator("#mw-start")).toBeVisible();
+    await expect(page.locator("#mw-best")).toContainText("9q ahead");
+    await page.locator("#mw-see-motor").click();
+    await placeByTap(page, "nozzle");
+    await placeByTap(page, "chamber");
+    await placeByTap(page, "injector");
+    await placeByTap(page, "turbopump");
+    await expect(page.locator("#mw-assembly-done")).toHaveText("Back to Start");
+    await page.locator("#mw-assembly-done").click();
+    await expect(page.locator("#mw-start")).toBeVisible();
+    await expect(page.locator("#mw-best")).toContainText("Personal best on Quick");
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("reload after skip does not force the assembly stage", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await page.locator("#mw-assembly-skip").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await page.reload();
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator(".mw-assembly")).toHaveCount(0);
+    await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+  });
+
+  test("reduced motion snaps without travel animation", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#motor-works-root")).toHaveClass(/is-reduced-motion/);
+    await placeByTap(page, "turbopump");
+    await placeByTap(page, "injector");
+    const animation = await page
+      .locator(".mw-flow-line.is-lit")
+      .first()
+      .evaluate((el) => getComputedStyle(el).animationName);
+    expect(animation === "none" || animation === "").toBeTruthy();
+  });
 });
