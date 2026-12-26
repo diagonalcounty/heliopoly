@@ -115,8 +115,9 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await expect(page.locator(".mw-station.is-bottleneck")).toContainText("BOTTLENECK");
 
       await expect(page.locator("#mw-coach")).toHaveText(
-        "Tap a card to spend 1 Move and build the motor.",
+        "Pick a move. You can make 3 this quarter.",
       );
+      await expect(page.locator("#mw-coach-skip")).toBeVisible();
 
       const card = page.locator('[data-card="simplify"]');
       const cardBox = await card.boundingBox();
@@ -134,13 +135,15 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await node.click();
       await expect(page.locator('[data-part="11"] .mw-del')).toHaveText("DEL");
       await expect(page.locator("#mw-coach")).toHaveText(
-        "Tap Hot-Fire to test the motor and finish this quarter.",
+        "Hot-Fire ends the quarter and moves the date forward.",
       );
       await expect(page.locator(".mw-station[data-station='assembly'] b")).toHaveText("30");
 
       await page.locator("#mw-cta").click();
       await expect(page.locator(".mw-play-top")).toContainText("Q2 2002");
-      await expect(page.locator("#mw-coach")).toHaveCount(0);
+      await expect(page.locator("#mw-coach")).toHaveText(
+        "See if you are ahead of SpaceX's date for this engine.",
+      );
       await assertNoHorizontalOverflow(page);
 
       await page.locator("#mw-exit").click();
@@ -153,7 +156,9 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await page.locator('#arcade-root .lab-scenario[data-scenario="motor-works"]').click();
       await expect(page.locator("#motor-works-root")).toBeVisible();
       await page.locator("#mw-start").click();
-      await expect(page.locator("#mw-coach")).toHaveCount(0);
+      await expect(page.locator("#mw-coach")).toHaveText(
+        "Pick a move. You can make 3 this quarter.",
+      );
       await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
 
       expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
@@ -461,6 +466,93 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       }
 
       await assertTouchTarget(page, "#mw-cta");
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
+
+  for (const vp of [
+    { name: "phone", width: 390, height: 844 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`guided turn loop and in-game help at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await page.locator("#mw-start").click();
+
+      await expect(page.locator("#mw-coach")).toHaveText(
+        "Pick a move. You can make 3 this quarter.",
+      );
+      await expect(page.locator("#mw-coach")).toHaveCount(1);
+      await assertTouchTarget(page, "#mw-coach-skip");
+      await assertTouchTarget(page, "#mw-howto-open");
+      await assertTouchTarget(page, '[data-help="thrust"]');
+      await assertNoHorizontalOverflow(page);
+
+      await page.locator('[data-help="thrust"]').click();
+      await expect(page.locator("#mw-explain-text")).toContainText(
+        "Thrust is how hard the motor pushes.",
+      );
+      await page.locator("#mw-explain-close").click();
+      await expect(page.locator("#mw-explain")).toHaveCount(0);
+
+      await page.locator("#mw-howto-open").click();
+      await expect(page.locator("#mw-howto")).toBeVisible();
+      await expect(page.locator("#mw-howto")).toContainText("Pick your moves.");
+      await expect(page.locator("#mw-howto")).toContainText("Watch the gauges jump.");
+      await expect(page.locator("#mw-howto")).toContainText(
+        "Hot-Fire, then see if you beat SpaceX's date.",
+      );
+      await assertTouchTarget(page, "#mw-howto-close");
+      await assertTouchTarget(page, "#mw-howto-replay");
+      await page.locator("#mw-howto-close").click();
+      await expect(page.locator("#mw-howto")).toHaveCount(0);
+      await expect(page.locator("#mw-cta")).toBeVisible();
+      await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+      await page.locator('[data-card="simplify"]').click();
+      await expect(page.locator("#mw-coach")).toHaveText(
+        "Tap a gold spare part on the motor to delete it.",
+      );
+      await page.locator('[data-card="question"]').click();
+      await page.locator('[data-card="accelerate"]').click();
+      await expect(page.locator(".mw-gauges")).toContainText("0 Moves left");
+      const dateBefore = await page.locator('[data-stat="date"] strong').innerText();
+      await page.locator('[data-card="simplify"]').click({ force: true });
+      await expect(page.locator("#mw-status")).toHaveText("0 moves left — tap Hot-Fire");
+      await expect(page.locator('[data-stat="date"] strong')).toHaveText(dateBefore);
+      await expect(page.locator('[data-card="simplify"]')).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+
+      await page.locator("#mw-coach-skip").click();
+      await expect(page.locator("#mw-coach")).toHaveCount(0);
+      const stored = await page.evaluate(() =>
+        localStorage.getItem("heliopoly.motorWorks.guide.v1"),
+      );
+      expect(stored).toBe("dismissed");
+
+      await page.reload();
+      await page.goto("/?arcade=motor-works");
+      await page.locator("#mw-start").click();
+      await expect(page.locator("#mw-coach")).toHaveCount(0);
+
+      await page.locator("#mw-exit").click();
+      await expect(page.locator("#motor-works-root")).toHaveCount(0);
+      await page.locator('#arcade-root .lab-scenario[data-scenario="motor-works"]').click();
+      await page.locator("#mw-start").click();
+      await expect(page.locator("#mw-coach")).toHaveCount(0);
+
+      await page.locator("#mw-howto-open").click();
+      await page.locator("#mw-howto-replay").click();
+      await expect(page.locator("#mw-howto")).toHaveCount(0);
+      await expect(page.locator("#mw-coach")).toHaveText(
+        "Pick a move. You can make 3 this quarter.",
+      );
+
+      await assertTouchTarget(page, "#mw-howto-open");
       await assertNoHorizontalOverflow(page);
       expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
     });

@@ -1,14 +1,22 @@
 /**
- * Turn 1 onboarding selector (#392).
+ * Multi-turn visual coach (#397).
  * Run: npx tsx src/arcade/motor-works/onboarding.test.ts
  */
 import {
-  coachSentence,
-  dismissOnboardingSession,
-  noteFirstHotFire,
-  onboardingStep,
-  resetOnboardingSession,
+  GUIDE_DATE_SENTENCE,
+  GUIDE_DISMISSED_VALUE,
+  GUIDE_HOTFIRE_SENTENCE,
+  GUIDE_SPARE_SENTENCE,
+  GUIDE_STORAGE_KEY,
+  GUIDE_WATCH_SENTENCE,
+  changedGuideGauge,
+  clearGuideDismissal,
+  dismissGuide,
+  guideCoach,
+  isGuideDismissed,
+  pickMovesSentence,
 } from "./onboarding";
+import type { KeyValueStore } from "./storage";
 
 let failed = 0;
 function assert(cond: unknown, msg: string): void {
@@ -20,94 +28,165 @@ function assert(cond: unknown, msg: string): void {
   }
 }
 
-resetOnboardingSession();
+function memoryStore(initial?: Record<string, string>): KeyValueStore & {
+  data: Record<string, string>;
+} {
+  const data = { ...(initial ?? {}) };
+  return {
+    data,
+    getItem(key: string) {
+      return Object.prototype.hasOwnProperty.call(data, key) ? data[key]! : null;
+    },
+    setItem(key: string, value: string) {
+      data[key] = value;
+    },
+  };
+}
+
+function throwingStore(): KeyValueStore {
+  return {
+    getItem() {
+      throw new Error("blocked");
+    },
+    setItem() {
+      throw new Error("blocked");
+    },
+  };
+}
+
+const q0Start = {
+  dismissed: false,
+  quarterIndex: 0,
+  movesLeft: 3,
+  movesMadeThisQuarter: 0,
+  awaitingDateCheck: false,
+  quarter0SparePending: false,
+};
+
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: false,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === "card",
-  "Turn 1 starts by asking the player to tap a card",
+  guideCoach(q0Start)?.sentence === "Pick a move. You can make 3 this quarter.",
+  "fresh Quick quarter asks the player to pick a move with live remaining moves",
 );
 assert(
-  coachSentence("card").split(".").filter(Boolean).length === 1,
-  "card coach is one sentence",
+  pickMovesSentence(2) === "Pick a move. You can make 2 this quarter.",
+  "Standard remaining moves fill the pick sentence",
+);
+assert(
+  guideCoach({ ...q0Start, movesLeft: 2 })?.step === "pick",
+  "quarter 0 starts on pick",
 );
 
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: true,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === "delete",
-  "after a card, coach asks to delete a spare part",
+  guideCoach({
+    ...q0Start,
+    movesLeft: 2,
+    movesMadeThisQuarter: 1,
+    quarter0SparePending: true,
+  })?.sentence === GUIDE_SPARE_SENTENCE,
+  "quarter 0 keeps Turn 1 spare-part guidance after the first move",
 );
 
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: true,
-    deletedPart: true,
-    canStillDelete: true,
-  }) === "hotfire",
-  "after a deletion, coach asks to Hot-Fire",
-);
-
-assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: true,
-    deletedPart: false,
-    canStillDelete: false,
-  }) === "hotfire",
-  "if no Moves remain to delete, coach skips ahead to Hot-Fire",
-);
-
-assert(
-  onboardingStep({
+  guideCoach({
+    ...q0Start,
     quarterIndex: 1,
-    playedCard: false,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === null,
-  "Turn 2 never shows the coach",
+    movesLeft: 2,
+    movesMadeThisQuarter: 1,
+  })?.sentence === GUIDE_WATCH_SENTENCE,
+  "after the first successful move, coach asks the player to watch the gauges",
 );
 
-noteFirstHotFire();
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: false,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === null,
-  "coach stays gone after the first Hot-Fire, even if quarter resets",
+  guideCoach({
+    ...q0Start,
+    movesLeft: 0,
+    movesMadeThisQuarter: 3,
+  })?.sentence === GUIDE_HOTFIRE_SENTENCE,
+  "0 moves left coaches Hot-Fire",
 );
 
-resetOnboardingSession();
-dismissOnboardingSession();
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: false,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === null,
-  "leaving Motor Works hides the coach for the rest of the session",
+  guideCoach({
+    ...q0Start,
+    quarterIndex: 1,
+    movesLeft: 1,
+    movesMadeThisQuarter: 2,
+  })?.step === "hotfire",
+  "after at least one watched move, coach points at Hot-Fire even if a move remains",
 );
 
-resetOnboardingSession();
 assert(
-  onboardingStep({
-    quarterIndex: 0,
-    playedCard: false,
-    deletedPart: false,
-    canStillDelete: true,
-  }) === "card",
-  "reset restores Turn 1 coaching",
+  guideCoach({
+    ...q0Start,
+    quarterIndex: 1,
+    awaitingDateCheck: true,
+  })?.sentence === GUIDE_DATE_SENTENCE,
+  "after Hot-Fire the coach asks the player to check SpaceX's date",
 );
+
+assert(
+  guideCoach({ ...q0Start, quarterIndex: 2 })?.step === "pick",
+  "quarter index 2 still shows the coach",
+);
+assert(
+  guideCoach({ ...q0Start, quarterIndex: 3 }) === null,
+  "quarter index 3 hides the coach",
+);
+assert(
+  guideCoach({ ...q0Start, dismissed: true }) === null,
+  "Skip hides the coach",
+);
+assert(
+  guideCoach({ ...q0Start, quarterIndex: 3, awaitingDateCheck: true })?.step ===
+    "date",
+  "the date check still shows after quarter 2 Hot-Fire",
+);
+
+assert(
+  pickMovesSentence(3).split(".").filter(Boolean).length === 2,
+  "pick coach is two short clauses in one line",
+);
+assert(
+  GUIDE_WATCH_SENTENCE.split(".").filter(Boolean).length === 2,
+  "watch coach stays one short line",
+);
+
+assert(changedGuideGauge({ thrust: 8, flow: 0, reliability: 0, build: 10 }) === "thrust", "crew hire highlights Thrust");
+assert(changedGuideGauge({ thrust: 0, flow: 4, reliability: 0, build: 8 }) === "flow", "Simplify highlights Flow");
+assert(
+  changedGuideGauge({ thrust: 0, flow: 0, reliability: 4, build: 4 }) === "reliability",
+  "Ask if needed highlights Reliability",
+);
+assert(
+  changedGuideGauge({ thrust: 0, flow: 6, reliability: -8, build: 0 }) === "flow",
+  "spare removal highlights Flow first",
+);
+
+{
+  const store = memoryStore();
+  assert(isGuideDismissed(store) === false, "missing storage means the coach is not dismissed");
+  dismissGuide(store);
+  assert(store.data[GUIDE_STORAGE_KEY] === GUIDE_DISMISSED_VALUE, "Skip writes dismissed");
+  assert(isGuideDismissed(store) === true, "dismissed value keeps the coach off");
+  clearGuideDismissal(store);
+  assert(isGuideDismissed(store) === false, "Show the coach again clears dismissal");
+}
+
+{
+  const corrupt = memoryStore({ [GUIDE_STORAGE_KEY]: "nope" });
+  assert(isGuideDismissed(corrupt) === false, "invalid storage means the coach is not dismissed");
+  assert(isGuideDismissed(null) === false, "unavailable storage means the coach is not dismissed");
+  assert(isGuideDismissed(throwingStore()) === false, "throwing storage means the coach is not dismissed");
+  let threw = false;
+  try {
+    dismissGuide(throwingStore());
+    clearGuideDismissal(throwingStore());
+    dismissGuide(null);
+  } catch {
+    threw = true;
+  }
+  assert(threw === false, "blocked storage writes do not throw");
+}
 
 if (failed > 0) {
   throw new Error(`${failed} assertion(s) failed`);
