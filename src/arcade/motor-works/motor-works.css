@@ -971,6 +971,8 @@
 
 #motor-works-root.is-rud .mw-status,
 #motor-works-root.is-rud .mw-coach,
+#motor-works-root.is-rud .mw-coach-wrap,
+#motor-works-root.is-rud .mw-coach-skip,
 #motor-works-root.is-rud .mw-cards {
   display: none;
 }
@@ -1515,6 +1517,22 @@
     width: min(100%, 420px);
     height: 100%;
     max-height: 460px;
+  }
+
+  #motor-works-root.is-inspecting .mw-stand {
+    padding-right: min(380px, 34vw);
+  }
+
+  #motor-works-root .mw-part-popover {
+    align-items: center;
+    justify-content: flex-end;
+    background: transparent;
+  }
+
+  #motor-works-root .mw-part-popover-card {
+    width: min(360px, 32vw);
+    max-height: min(78dvh, 560px);
+    margin-right: 4px;
   }
 }
 

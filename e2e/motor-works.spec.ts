@@ -76,6 +76,29 @@ async function inspectPart(page: Page, id: number): Promise<void> {
   await expect(page.locator("#mw-part-popover")).toBeVisible();
 }
 
+function boxesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+async function playScrollTop(page: Page): Promise<number> {
+  return page.locator(".mw-play").evaluate((el) => el.scrollTop);
+}
+
+async function scrollPlayToCutaway(page: Page): Promise<number> {
+  await page.locator(".mw-cutaway").scrollIntoViewIfNeeded();
+  let top = await playScrollTop(page);
+  if (top <= 0) {
+    top = await page.locator(".mw-play").evaluate((el) => {
+      el.scrollTop = Math.min(Math.max(el.scrollHeight - el.clientHeight, 0), 280);
+      return el.scrollTop;
+    });
+  }
+  return top;
+}
+
 async function removeInspectedPart(page: Page): Promise<void> {
   await page.locator("#mw-remove-part").click();
   await expect(page.locator("#mw-part-popover")).toHaveCount(0);
@@ -947,6 +970,92 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await expect(page.locator("#mw-cta")).toHaveText("Restore Part");
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
+
+  test("phone keeps cutaway on screen when the popover opens and a RUD starts", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+
+    const scrolled = await scrollPlayToCutaway(page);
+    expect(scrolled, "phone play view can scroll to the cutaway").toBeGreaterThan(0);
+
+    await inspectPart(page, 11);
+    expect(await playScrollTop(page), "opening the popover keeps play scroll").toBeGreaterThan(0);
+    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    await expect(page.locator('[data-part="11"]')).toBeInViewport();
+    const cutaway = await page.locator(".mw-cutaway").boundingBox();
+    const popover = await page.locator(".mw-part-popover-card").boundingBox();
+    expect(cutaway, "cutaway has a box").not.toBeNull();
+    expect(popover, "popover card has a box").not.toBeNull();
+    expect(
+      cutaway!.y + cutaway!.height,
+      "cutaway stays above the phone popover",
+    ).toBeLessThanOrEqual(popover!.y + 1);
+    await expect(page.locator("#mw-close-part")).toBeFocused();
+
+    await page.locator("#mw-close-part").click();
+    await scrollPlayToCutaway(page);
+    await inspectPart(page, 10);
+    await page.locator("#mw-remove-part").click();
+    await expect(page.locator("#mw-rud-fx")).toBeVisible();
+    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    await expect(page.locator("#mw-rud-fx")).toBeInViewport();
+    await expect(page.locator("#mw-restore-banner")).toBeInViewport();
+    await expect(page.locator("#mw-coach-skip")).toBeHidden();
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  for (const vp of [
+    { name: "ipad-landscape", width: 1180, height: 820 },
+    { name: "wide", width: 1280, height: 800 },
+  ] as const) {
+    test(`wide popover sits beside the cutaway at ${vp.name}`, async ({ page }) => {
+      const errors = await collectConsoleErrors(page);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+
+      for (const partId of [11, 10] as const) {
+        await inspectPart(page, partId);
+        await expect(page.locator(".mw-cutaway")).toBeInViewport();
+        await expect(page.locator(`[data-part="${partId}"]`)).toBeInViewport();
+        await expect(page.locator(".mw-part-popover-card")).toBeVisible();
+        const cutaway = await page.locator(".mw-cutaway").boundingBox();
+        const plate = await page.locator(".mw-plate").boundingBox();
+        const part = await page.locator(`[data-part="${partId}"]`).boundingBox();
+        const popover = await page.locator(".mw-part-popover-card").boundingBox();
+        expect(cutaway, `${vp.name}: cutaway has a box`).not.toBeNull();
+        expect(plate, `${vp.name}: plate has a box`).not.toBeNull();
+        expect(part, `${vp.name}: part ${partId} has a box`).not.toBeNull();
+        expect(popover, `${vp.name}: popover has a box`).not.toBeNull();
+        expect(
+          boxesOverlap(popover!, cutaway!),
+          `${vp.name}: popover overlaps cutaway while inspecting ${partId}`,
+        ).toBe(false);
+        expect(
+          boxesOverlap(popover!, plate!),
+          `${vp.name}: popover overlaps plate while inspecting ${partId}`,
+        ).toBe(false);
+        expect(
+          boxesOverlap(popover!, part!),
+          `${vp.name}: popover overlaps part ${partId}`,
+        ).toBe(false);
+        expect(popover!.x, `${vp.name}: popover sits beside the cutaway`).toBeGreaterThanOrEqual(
+          cutaway!.x + cutaway!.width - 1,
+        );
+        await page.locator("#mw-close-part").click();
+        await expect(page.locator("#mw-part-popover")).toHaveCount(0);
+      }
+
+      await assertNoHorizontalOverflow(page);
+      expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    });
+  }
 });
 
 const ASSEMBLY_VIEWPORTS = [

@@ -414,11 +414,54 @@ export function openMotorWorks(opts: MountOpts): void {
     changedGauge = changedGuideGauge(gaugeDeltas(before, after));
   };
 
+  const playScroller = () => root.querySelector<HTMLElement>(".mw-play");
+
+  const keepCutawayInView = () => {
+    if (screen !== "play") return;
+    const inspecting = inspectedPart != null;
+    const rud = restoreSpotlightOn(state);
+    if (!inspecting && !rud) return;
+    const play = playScroller();
+    const cutaway = root.querySelector<HTMLElement>(".mw-cutaway");
+    if (!play || !cutaway) return;
+
+    const wide = window.innerWidth >= 900;
+    let floor = window.innerHeight;
+    if (inspecting && !wide) {
+      const card = root.querySelector<HTMLElement>(".mw-part-popover-card");
+      if (card) floor = Math.min(floor, card.getBoundingClientRect().top);
+    }
+    if (rud) {
+      const dock = root.querySelector<HTMLElement>(".mw-action-dock");
+      if (dock) floor = Math.min(floor, dock.getBoundingClientRect().top);
+    }
+
+    const pad = 8;
+    const box = cutaway.getBoundingClientRect();
+    const visibleTop = pad;
+    const visibleBottom = Math.max(visibleTop + 44, floor - pad);
+    const room = visibleBottom - visibleTop;
+    let delta = 0;
+    if (box.height > room) {
+      delta = box.top - visibleTop;
+    } else {
+      if (box.bottom > visibleBottom) delta += box.bottom - visibleBottom;
+      if (box.top - delta < visibleTop) delta -= visibleTop - (box.top - delta);
+    }
+    if (delta !== 0) play.scrollTop += delta;
+  };
+
   const render = () => {
+    const previousPlay = playScroller();
+    const savedPlayTop = previousPlay?.scrollTop ?? 0;
+    const savedWindowY = window.scrollY;
+    const keepPlayScroll = screen === "play" && !!previousPlay;
+
     root.classList.toggle("is-paused", paused);
     root.classList.toggle("is-reduced-motion", reducedMotion());
     root.classList.toggle("is-firing", firing && !paused && !reducedMotion());
     root.classList.toggle("is-rud", restoreSpotlightOn(state) && screen === "play");
+    root.classList.toggle("is-inspecting", inspectedPart != null && screen === "play");
     root.classList.toggle(
       "is-rud-boom",
       rudBoom && !paused && !reducedMotion() && screen === "play",
@@ -431,6 +474,13 @@ export function openMotorWorks(opts: MountOpts): void {
     else if (screen === "assembly") renderAssembly();
     else if (screen === "victory") renderVictory();
     else renderPlay();
+
+    if (keepPlayScroll) {
+      const nextPlay = playScroller();
+      if (nextPlay) nextPlay.scrollTop = savedPlayTop;
+      if (window.scrollY !== savedWindowY) window.scrollTo(0, savedWindowY);
+    }
+    keepCutawayInView();
   };
 
   const beginRun = () => {
@@ -1357,7 +1407,7 @@ export function openMotorWorks(opts: MountOpts): void {
       },
       { signal },
     );
-    root.querySelector<HTMLButtonElement>("#mw-remove-part")?.focus();
+    root.querySelector<HTMLButtonElement>("#mw-close-part")?.focus({ preventScroll: true });
   };
 
   const eventCardHtml = () => {
