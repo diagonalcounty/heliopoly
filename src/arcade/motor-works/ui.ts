@@ -60,15 +60,15 @@ const NODE_POS: Record<PartId, { x: number; y: number }> = {
 
 /** Raptor 3 is shieldless and narrower; pull side nodes onto the body. */
 const NODE_POS_ERA5: Record<PartId, { x: number; y: number }> = {
-  10: { x: 50, y: 32 },
-  11: { x: 36, y: 28 },
-  12: { x: 42, y: 18 },
-  13: { x: 64, y: 42 },
-  14: { x: 50, y: 48 },
-  15: { x: 50, y: 76 },
-  16: { x: 58, y: 22 },
-  17: { x: 36, y: 50 },
-  18: { x: 50, y: 8 },
+  10: { x: 50, y: 34 },
+  11: { x: 34, y: 30 },
+  12: { x: 40, y: 16 },
+  13: { x: 66, y: 46 },
+  14: { x: 50, y: 52 },
+  15: { x: 50, y: 78 },
+  16: { x: 66, y: 24 },
+  17: { x: 34, y: 54 },
+  18: { x: 50, y: 7 },
 };
 
 const CARD_COPY: Record<
@@ -381,10 +381,10 @@ export function openMotorWorks(opts: MountOpts): void {
             .join("")}
         </div>
         <div class="mw-stand">
+          <p class="mw-fig-badge mw-fig-stand">${era.figLabel}</p>
           <div class="mw-cutaway">
             <div class="mw-plate">
               <img class="mw-plate-img" src="${plateSrc}" width="864" height="1152" alt="Patent cutaway of the ${era.motor} motor on the test stand" />
-              <p class="mw-fig-badge">${era.figLabel}</p>
               ${PARTS.map((part) => {
                 const pos = nodePos(state.era, part.id);
                 const deleted = state.deletedParts.includes(part.id);

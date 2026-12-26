@@ -376,16 +376,22 @@
 
 #motor-works-root .mw-stand {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 280px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
+#motor-works-root .mw-fig-stand {
+  position: static;
+  align-self: flex-start;
+  flex: 0 0 auto;
+}
+
 #motor-works-root .mw-cutaway {
   position: relative;
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 260px;
   background: #050814;
   border: 1px solid #2a3555;
   overflow: hidden;
@@ -569,6 +575,15 @@
 
   #motor-works-root .mw-station span {
     font-size: 0.56rem;
+  }
+
+  #motor-works-root .mw-play .mw-hint {
+    display: none;
+  }
+
+  #motor-works-root .mw-stand,
+  #motor-works-root .mw-cutaway {
+    min-height: 280px;
   }
 
   #motor-works-root .mw-cards {
