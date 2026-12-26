@@ -1,5 +1,5 @@
 /**
- * Motor Works overlay (#391 / #392 / #393). Mounts a self-contained Arcade toy
+ * Motor Works overlay (#391 / #392 / #393 / #397 / #399 / #401). Mounts a self-contained Arcade toy
  * and tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
@@ -13,6 +13,7 @@ import {
   teardownMotorAudio,
   unlockMotorAudio,
 } from "./cues";
+import { cardBlockReason, cardIsUsable } from "./disabled";
 import { factoryStations } from "./factory";
 import {
   GAUGE_POP_MS,
@@ -25,6 +26,8 @@ import {
   signedDeltaLabel,
   type GaugeDeltas,
 } from "./feedback";
+import { HELP_TOPICS, helpAriaLabel, isHelpId, type HelpId } from "./help";
+import { coachNudge } from "./nudge";
 import {
   RESTORE_BANNER_COPY,
   RUD_BOOM_MS,
@@ -34,12 +37,15 @@ import {
   restoreSpotlightOn,
 } from "./inspect";
 import {
-  coachSentence,
-  dismissOnboardingSession,
-  noteFirstHotFire,
-  onboardingStep,
+  changedGuideGauge,
+  clearGuideDismissal,
+  dismissGuide,
+  guideCoach,
+  isGuideDismissed,
+  type GuideGauge,
 } from "./onboarding";
 import { ERA_PLATE_FALLBACK, ERA_PLATE_SRCS, eraPlateSrc } from "./plates";
+import { eraCardCopy, timelineRace } from "./race";
 import {
   canChooseEventOption,
   decisionEvent,
@@ -48,11 +54,9 @@ import {
 import {
   DEFAULT_UI_SPEED,
   ERA5_BENCHMARK_QUARTER,
-  ERAS,
   PARTS,
   SPEEDS,
   canHotFire,
-  canPlayCard,
   canResolveEvent,
   canRestorePart,
   createInitialState,
@@ -103,40 +107,18 @@ const NODE_POS_ERA5: Record<PartId, { x: number; y: number }> = {
   18: { x: 50, y: 6 },
 };
 
-const CARD_COPY: Record<
-  ActionCardId,
-  { family: string; title: string; blurb: string }
-> = {
-  resources: {
-    family: "Resources & Crew",
-    title: "Hire crew",
-    blurb: "Spend 10 Budget. Thrust goes up.",
-  },
-  factory: {
-    family: "Factory Floor",
-    title: "Clear bottleneck",
-    blurb: "Spend 8 Budget. Flow goes up.",
-  },
-  question: {
-    family: "5-Step Flow",
-    title: "Ask if needed",
-    blurb: "Ask if a part is truly needed. Reliability +4.",
-  },
-  simplify: {
-    family: "5-Step Flow",
-    title: "Simplify",
-    blurb: "Make the path simpler. Flow goes up.",
-  },
-  accelerate: {
-    family: "5-Step Flow",
-    title: "Speed up",
-    blurb: "Spend 6 Budget. The factory works faster.",
-  },
-  automate: {
-    family: "5-Step Flow",
-    title: "Automate",
-    blurb: "Spend 12 Budget. Remove a spare part first.",
-  },
+const CARD_IDS: ActionCardId[] = [
+  "resources",
+  "factory",
+  "question",
+  "simplify",
+  "accelerate",
+  "automate",
+];
+
+const CARD_HELP: Partial<Record<ActionCardId, HelpId>> = {
+  question: "question",
+  simplify: "simplify",
 };
 
 export interface MotorWorksHandle {
@@ -184,6 +166,10 @@ function plateReady(src: string): boolean {
   return !!cached && cached.complete && cached.naturalWidth > 0;
 }
 
+function helpChip(id: HelpId): string {
+  return `<button type="button" class="mw-help" data-help="${id}" aria-label="${helpAriaLabel(id)}">?</button>`;
+}
+
 export function isMotorWorksOpen(): boolean {
   const root = document.getElementById(ROOT_ID);
   return !!root && !root.classList.contains("hidden");
@@ -205,14 +191,19 @@ export function openMotorWorks(opts: MountOpts): void {
   let plumeTimer: number | null = null;
   let firing = false;
   let shownPlate = eraPlateSrc(1);
-  let playedCardThisTurn = false;
   let deletedPartThisTurn = false;
+  let movesMadeThisQuarter = 0;
+  let awaitingDateCheck = false;
+  let changedGauge: GuideGauge | null = null;
   let pendingGaugePops: GaugeDeltas | null = null;
   let gaugePopTimer: number | null = null;
   let inspectedPart: PartId | null = null;
   let popoverReason: string | null = null;
   let rudBoom = false;
   let rudBoomTimer: number | null = null;
+  let helpOpen: HelpId | null = null;
+  let howtoOpen = false;
+  let guideDismissed = isGuideDismissed();
   const startQuarterStatus = (forSpeed: GameSpeed) => {
     const n = speedParams(forSpeed).apPerQuarter;
     const moves = n === 1 ? "1 Move" : `${n} Moves`;
@@ -332,7 +323,6 @@ export function openMotorWorks(opts: MountOpts): void {
     stopRudBoom();
     closePopover();
     teardownMotorAudio();
-    dismissOnboardingSession();
     root.remove();
     active = null;
     opts.onExit();
@@ -362,13 +352,29 @@ export function openMotorWorks(opts: MountOpts): void {
     );
   };
 
+  const spareStillOnMotor = () =>
+    PARTS.some((part) => part.optional && !state.deletedParts.includes(part.id));
+
   const coach = () =>
-    onboardingStep({
+    guideCoach({
+      dismissed: guideDismissed,
       quarterIndex: state.quarterIndex,
-      playedCard: playedCardThisTurn,
-      deletedPart: deletedPartThisTurn,
-      canStillDelete: state.ap > 0 && !state.rud,
+      movesLeft: state.ap,
+      movesMadeThisQuarter,
+      awaitingDateCheck,
+      quarter0SparePending:
+        state.quarterIndex === 0 &&
+        !deletedPartThisTurn &&
+        spareStillOnMotor() &&
+        state.ap > 0 &&
+        !state.rud,
     });
+
+  const noteSuccessfulMove = (before: typeof state, after: typeof state) => {
+    movesMadeThisQuarter += 1;
+    awaitingDateCheck = false;
+    changedGauge = changedGuideGauge(gaugeDeltas(before, after));
+  };
 
   const render = () => {
     root.classList.toggle("is-paused", paused);
@@ -393,9 +399,14 @@ export function openMotorWorks(opts: MountOpts): void {
     screen = "play";
     state = createInitialState(speed);
     shownPlate = eraPlateSrc(1);
-    playedCardThisTurn = false;
     deletedPartThisTurn = false;
+    movesMadeThisQuarter = 0;
+    awaitingDateCheck = false;
+    changedGauge = null;
     firing = false;
+    helpOpen = null;
+    howtoOpen = false;
+    guideDismissed = isGuideDismissed();
     clearGaugePops();
     stopRudBoom();
     closePopover();
@@ -421,12 +432,124 @@ export function openMotorWorks(opts: MountOpts): void {
     return "Standard: the original pace. 2 Moves each quarter.";
   };
 
+  const howtoDrawerHtml = () => {
+    if (!howtoOpen) return "";
+    return `<div class="mw-howto" id="mw-howto" role="dialog" aria-modal="true" aria-labelledby="mw-howto-title">
+      <div class="mw-howto-card">
+        <h2 id="mw-howto-title">How to Play</h2>
+        <ol class="mw-howto-steps">
+          <li>Pick your moves.</li>
+          <li>Watch the gauges jump.</li>
+          <li>Hot-Fire, then see if you beat SpaceX's date.</li>
+        </ol>
+        <button type="button" class="mw-primary" id="mw-howto-replay">Show the coach again</button>
+        <button type="button" class="mw-howto-close" id="mw-howto-close">Close</button>
+      </div>
+    </div>`;
+  };
+
+  const explainHtml = () => {
+    if (!helpOpen) return "";
+    const topic = HELP_TOPICS[helpOpen];
+    return `<div class="mw-explain" id="mw-explain" role="dialog" aria-label="${helpAriaLabel(helpOpen)}">
+      <p id="mw-explain-text">${topic.sentence}</p>
+      <button type="button" class="mw-explain-close" id="mw-explain-close">Close</button>
+    </div>`;
+  };
+
+  const bindHowto = () => {
+    root.querySelector("#mw-howto-open")?.addEventListener(
+      "click",
+      () => {
+        howtoOpen = true;
+        helpOpen = null;
+        closePopover();
+        render();
+      },
+      { signal },
+    );
+    root.querySelector("#mw-howto-close")?.addEventListener(
+      "click",
+      () => {
+        howtoOpen = false;
+        render();
+      },
+      { signal },
+    );
+    root.querySelector("#mw-howto-replay")?.addEventListener(
+      "click",
+      () => {
+        clearGuideDismissal();
+        guideDismissed = false;
+        if (screen === "play" && (state.quarterIndex <= 2 || awaitingDateCheck)) {
+          howtoOpen = false;
+        }
+        render();
+      },
+      { signal },
+    );
+  };
+
+  const bindHelp = () => {
+    root.querySelectorAll<HTMLButtonElement>("[data-help]").forEach((btn) => {
+      btn.addEventListener(
+        "click",
+        (event) => {
+          event.stopPropagation();
+          const id = btn.dataset.help ?? "";
+          if (!isHelpId(id)) return;
+          helpOpen = helpOpen === id ? null : id;
+          closePopover();
+          render();
+        },
+        { signal },
+      );
+    });
+    root.querySelector("#mw-explain-close")?.addEventListener(
+      "click",
+      (event) => {
+        event.stopPropagation();
+        helpOpen = null;
+        render();
+      },
+      { signal },
+    );
+    root.querySelector("#mw-explain")?.addEventListener(
+      "click",
+      (event) => event.stopPropagation(),
+      { signal },
+    );
+  };
+
+  const bindCoach = () => {
+    root.querySelector("#mw-coach-skip")?.addEventListener(
+      "click",
+      () => {
+        dismissGuide();
+        guideDismissed = true;
+        awaitingDateCheck = false;
+        render();
+      },
+      { signal },
+    );
+    root.querySelector("#mw-coach")?.addEventListener(
+      "click",
+      () => {
+        if (!awaitingDateCheck) return;
+        awaitingDateCheck = false;
+        render();
+      },
+      { signal },
+    );
+  };
+
   const renderStart = () => {
     root.innerHTML = `
       <div class="mw-shell mw-start">
         <header class="mw-top">
           <p class="mw-kicker">Arcade · Motor Works</p>
           <div class="mw-top-actions">
+            <button type="button" class="mw-howto-open" id="mw-howto-open">How to Play</button>
             <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
             <button type="button" class="mw-exit" id="mw-exit">Exit</button>
           </div>
@@ -459,9 +582,11 @@ export function openMotorWorks(opts: MountOpts): void {
           <p class="mw-best" id="mw-best">${personalBestLine(speed)}</p>
           <button type="button" class="mw-primary" id="mw-start">Start Building</button>
         </div>
+        ${howtoDrawerHtml()}
       </div>
     `;
     bindMute();
+    bindHowto();
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelectorAll<HTMLButtonElement>("[data-speed]").forEach((btn) => {
       btn.addEventListener(
@@ -527,36 +652,66 @@ export function openMotorWorks(opts: MountOpts): void {
       ? eraPlateSrc(state.era)
       : shownPlate;
     const goal = nextEngineGoal(state);
+    const nudge = coachNudge(state);
+    const nudgeOn = nudge.movesLeft && !state.rud && !state.pendingEvent;
+    const watchGauge = step?.step === "watch" ? changedGauge : null;
+    const race = timelineRace(state);
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
-          <div class="mw-stat" data-stat="budget"><span>Budget</span><strong>${state.budget}</strong></div>
-          <div class="mw-stat"><span>Date</span><strong>${formatQuarter(state.quarterIndex)}</strong></div>
+          <div class="mw-stat" data-stat="budget"><span>Budget ${helpChip("budget")}</span><strong>${state.budget}</strong></div>
+          <div class="mw-stat ${step?.step === "date" ? "is-coach" : ""}" data-stat="date"><span>Date</span><strong>${formatQuarter(state.quarterIndex)}</strong></div>
           <div class="mw-stat"><span>Era</span><strong>${state.era} · ${era.motor}</strong></div>
-          <div class="mw-stat"><span>SpaceX</span><strong>${deltaLabel(delta)}</strong></div>
+          <div class="mw-stat ${step?.step === "date" ? "is-coach" : ""}" data-stat="spacex"><span>SpaceX</span><strong>${deltaLabel(delta)}</strong></div>
           <div class="mw-top-actions">
+            <button type="button" class="mw-howto-open" id="mw-howto-open">How to Play</button>
             <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
             <button type="button" class="mw-exit" id="mw-exit">Exit</button>
           </div>
         </header>
-        <ol class="mw-timeline" aria-label="SpaceX motor timeline">
-          ${ERAS.map((e) => {
-            const done = (state.qualificationQuarters[e.era] ?? null) != null;
-            const current = e.era === state.era;
-            return `<li class="${done ? "is-done" : ""} ${current ? "is-current" : ""}">
-              <span>${e.motor}</span>
-              <small>${e.spacexDate}</small>
-            </li>`;
-          }).join("")}
-        </ol>
+        ${
+          step
+            ? `<div class="mw-coach-wrap">
+                <p class="mw-coach" id="mw-coach" aria-live="polite">${step.sentence}</p>
+                <button type="button" class="mw-coach-skip" id="mw-coach-skip">Skip</button>
+              </div>`
+            : ""
+        }
+        <section class="mw-race" id="mw-race" aria-label="SpaceX versus you race from 2002 to 2026">
+          <div class="mw-race-ends" aria-hidden="true">
+            <span>2002</span>
+            <span>2026</span>
+          </div>
+          <div class="mw-race-track">
+            ${race.pins
+              .map(
+                (pin) => `<span class="mw-race-pin" data-race-pin="${pin.era}" data-quarter="${pin.quarterIndex}" style="left:${pin.percent}%" aria-label="${pin.motor}, SpaceX ${pin.spacexDate}">
+                  <i></i>
+                  <b class="mw-race-pin-full">${pin.motor}</b>
+                  <b class="mw-race-pin-short">${pin.shortMotor}</b>
+                </span>`,
+              )
+              .join("")}
+            ${race.qualifiedMarks
+              .map(
+                (mark) => `<span class="mw-race-qual" data-race-qual="${mark.era}" data-quarter="${mark.quarterIndex}" style="left:${mark.percent}%" aria-label="You qualified ${mark.motor} in ${formatQuarter(mark.quarterIndex)}"></span>`,
+              )
+              .join("")}
+            <span class="mw-race-marker mw-race-spacex" data-race-spacex data-quarter="${race.quarterIndex}" data-percent="${race.spacexPercent}" style="left:${race.spacexPercent}%" aria-label="SpaceX now, ${formatQuarter(race.quarterIndex)}, ${race.spacexByNow}">SpaceX</span>
+            <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${formatQuarter(race.quarterIndex)}, ${race.youMotor}">You</span>
+          </div>
+          <p class="mw-race-you-label">You: ${race.youMotor}</p>
+          <p class="mw-race-spacex-label">SpaceX by now: ${race.spacexByNow}</p>
+          <p class="mw-race-delta">${deltaLabel(delta)}</p>
+        </section>
         <div class="mw-gauges" aria-label="Motor gauges">
-          <div data-gauge="thrust"><span>Thrust</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
-          <div data-gauge="flow"><span>Flow</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
-          <div data-gauge="reliability"><span>Reliability</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
-          <div data-gauge="build"><span>Build</span><b>${state.progress}%</b><i>${movesLeftLabel(state.ap)}</i></div>
+          <div data-gauge="thrust" class="${watchGauge === "thrust" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "thrust" ? "is-nudge" : ""}"><span>Thrust ${helpChip("thrust")}</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
+          <div data-gauge="flow" class="${watchGauge === "flow" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "flow" ? "is-nudge" : ""}"><span>Flow ${helpChip("flow")}</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
+          <div data-gauge="reliability" class="${watchGauge === "reliability" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "reliability" ? "is-nudge" : ""}"><span>Reliability ${helpChip("reliability")}</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
+          <div data-gauge="build" class="${watchGauge === "build" ? "is-coach" : ""} ${nudgeOn ? "is-nudge-moves" : ""}"><span>Build ${helpChip("moves")}</span><b>${state.progress}%</b><i data-moves="left">${movesLeftLabel(state.ap)}</i></div>
         </div>
         <section class="mw-next-goal" id="mw-next-goal" aria-label="Next Engine Goal">
-          <p class="mw-next-goal-label">Next Engine Goal</p>
+          <p class="mw-next-goal-label">Next Engine Goal ${helpChip("eraGoal")}</p>
           <p class="mw-next-goal-motor">Next engine: ${goal.motor}</p>
           <p class="mw-next-goal-build">Build ${goal.progress}%</p>
           <ul class="mw-next-goal-gates">
@@ -569,7 +724,7 @@ export function openMotorWorks(opts: MountOpts): void {
           ${stations
             .map(
               (st) => `<div class="mw-station ${st.bottleneck ? "is-bottleneck" : ""}" data-station="${st.id}">
-                <span>${st.name}</span>
+                <span>${st.name}${st.bottleneck ? ` ${helpChip("bottleneck")}` : ""}</span>
                 <b>${st.throughput}</b>
                 ${st.bottleneck ? `<em>BOTTLENECK</em>` : ""}
               </div>`,
@@ -585,7 +740,7 @@ export function openMotorWorks(opts: MountOpts): void {
                 const pos = nodePos(state.era, part.id);
                 const deleted = state.deletedParts.includes(part.id);
                 const kind = part.optional ? "optional spare" : "required";
-                const coachDelete = step === "delete" && part.optional && !deleted;
+                const coachDelete = step?.step === "spare" && part.optional && !deleted;
                 const inspected = inspectedPart === part.id;
                 return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""} ${inspected ? "is-inspected" : ""}"
                   data-part="${part.id}"
@@ -608,22 +763,24 @@ export function openMotorWorks(opts: MountOpts): void {
           </div>
           <p class="mw-hint">Tap a numbered part to look at it. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
         </div>
-        ${
-          step
-            ? `<p class="mw-coach" id="mw-coach" aria-live="polite">${coachSentence(step)}</p>`
-            : ""
-        }
-        <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
-        <div class="mw-cards ${step === "card" ? "is-coach" : ""}">
-          ${(Object.keys(CARD_COPY) as ActionCardId[])
+        <div class="mw-status-row">
+          <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
+          ${helpChip("rud")}
+        </div>
+        <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
+          ${CARD_IDS
             .map((id) => {
-              const copy = CARD_COPY[id];
-              const enabled = canPlayCard(state, id) && !state.rud;
-              return `<button type="button" class="mw-card ${step === "card" && enabled ? "is-coach" : ""}" data-card="${id}" ${enabled ? "" : "disabled"}>
-                <small>${copy.family}</small>
-                <strong>${copy.title}</strong>
-                <span>${copy.blurb}</span>
-              </button>`;
+              const copy = eraCardCopy(state.era, id);
+              const usable = cardIsUsable(state, id);
+              const helpId = CARD_HELP[id];
+              return `<div class="mw-card-wrap">
+                <button type="button" class="mw-card ${step?.step === "pick" && usable ? "is-coach" : ""}" data-card="${id}" aria-disabled="${usable ? "false" : "true"}">
+                  <small>${copy.family}</small>
+                  <strong>${copy.title}</strong>
+                  <span>${copy.blurb}</span>
+                </button>
+                ${helpId ? helpChip(helpId) : ""}
+              </div>`;
             })
             .join("")}
         </div>
@@ -633,7 +790,7 @@ export function openMotorWorks(opts: MountOpts): void {
               ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
               : ""
           }
-          <button type="button" class="mw-primary mw-cta ${step === "hotfire" ? "is-coach" : ""} ${
+          <button type="button" class="mw-primary mw-cta ${step?.step === "hotfire" ? "is-coach" : ""} ${
             ctaRestore ? "is-restore" : ""
           }" id="mw-cta" ${
             ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
@@ -642,11 +799,16 @@ export function openMotorWorks(opts: MountOpts): void {
           </button>
         </div>
         ${partPopoverHtml()}
+        ${explainHtml()}
+        ${howtoDrawerHtml()}
         ${eventCardHtml()}
       </div>
     `;
 
     bindMute();
+    bindHowto();
+    bindHelp();
+    bindCoach();
     const plateImg = root.querySelector<HTMLImageElement>(".mw-plate-img");
     if (plateImg) bindPlate(plateImg, state.era);
     bindEventCard();
@@ -658,23 +820,30 @@ export function openMotorWorks(opts: MountOpts): void {
         "click",
         () => {
           unlockMotorAudio();
+          helpOpen = null;
           const card = btn.dataset.card as ActionCardId;
+          const blocked = cardBlockReason(state, card);
+          if (blocked) {
+            status = blocked;
+            render();
+            return;
+          }
           const before = state;
           const next = playCard(state, card);
           if (next === state) {
-            status = "That card needs more Budget or a Move.";
+            status = cardBlockReason(state, card) ?? "That card needs more Budget or a Move.";
           } else {
             const wasted =
               next.fiveStep.lockedInWaste > state.fiveStep.lockedInWaste;
             queueGaugePops(before, next);
             state = next;
-            playedCardThisTurn = true;
+            noteSuccessfulMove(before, next);
             if (card === "automate" && wasted) {
               status = "Locked-In Waste: you automated a spare part that was still there.";
             } else if (card === "factory") {
               status = "Bottleneck cleared. Flow is how fast the factory can work.";
             } else {
-              status = `${CARD_COPY[card].title} done. ${movesLeftLabel(state.ap)}`;
+              status = `${eraCardCopy(state.era, card).title} done. ${movesLeftLabel(state.ap)}`;
             }
           }
           render();
@@ -688,6 +857,8 @@ export function openMotorWorks(opts: MountOpts): void {
         (ev) => {
           ev.stopPropagation();
           unlockMotorAudio();
+          helpOpen = null;
+          howtoOpen = false;
           const id = Number(btn.dataset.part) as PartId;
           inspectedPart = id;
           popoverReason = removeBlockedReason(state, id);
@@ -701,6 +872,7 @@ export function openMotorWorks(opts: MountOpts): void {
       "click",
       () => {
         unlockMotorAudio();
+        helpOpen = null;
         if (state.rud) {
           const before = state;
           const next = restorePart(state);
@@ -718,6 +890,7 @@ export function openMotorWorks(opts: MountOpts): void {
         const before = state;
         const beforeEra = state.era;
         const beforeRud = state.rud;
+        const beforeQuarter = state.quarterIndex;
         const next = hotFire(state);
         if (next === state) return;
         const didRud = next.rud && !beforeRud;
@@ -725,9 +898,10 @@ export function openMotorWorks(opts: MountOpts): void {
         firing = !didRud;
         queueGaugePops(before, next);
         state = next;
-        noteFirstHotFire();
-        playedCardThisTurn = false;
         deletedPartThisTurn = false;
+        movesMadeThisQuarter = 0;
+        changedGauge = null;
+        awaitingDateCheck = !guideDismissed && beforeQuarter <= 2;
         if (didRud) {
           playMotorCue("rud");
           startRudBoom();
@@ -743,6 +917,7 @@ export function openMotorWorks(opts: MountOpts): void {
           if (next.phase === "victory") {
             screen = "victory";
             firing = false;
+            awaitingDateCheck = false;
             render();
             return;
           }
@@ -844,6 +1019,7 @@ export function openMotorWorks(opts: MountOpts): void {
     queueGaugePops(before, next);
     state = next;
     deletedPartThisTurn = true;
+    noteSuccessfulMove(before, next);
     closePopover();
     if (!part.optional) {
       playMotorCue("rud");
@@ -987,6 +1163,18 @@ export function openMotorWorks(opts: MountOpts): void {
     root.querySelector("#mw-restart")!.addEventListener("click", beginRun, { signal });
     root.querySelector("#mw-done")!.addEventListener("click", close, { signal });
   };
+
+  root.addEventListener(
+    "click",
+    (event) => {
+      if (!helpOpen) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("[data-help], #mw-explain")) return;
+      helpOpen = null;
+      if (document.body.contains(root)) render();
+    },
+    { signal },
+  );
 
   document.addEventListener(
     "visibilitychange",
