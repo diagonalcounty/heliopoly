@@ -24,6 +24,7 @@ import {
   playQuestion,
   playResources,
   playSimplify,
+  resolveEvent,
   restorePart,
   timelineDelta,
   victoryDelta,
@@ -71,6 +72,20 @@ function spendQuarterOn(
   return hotFire(next);
 }
 
+function clearEvents(state: MotorWorksState): MotorWorksState {
+  let next = state;
+  let guard = 0;
+  while (next.pendingEvent && guard < 4) {
+    guard++;
+    next = resolveEvent(next, "b");
+  }
+  return next;
+}
+
+function hotFireClear(state: MotorWorksState): MotorWorksState {
+  return clearEvents(hotFire(state));
+}
+
 {
   const s = createInitialState();
   assert(s.quarterIndex === 0, "starts at quarter index 0");
@@ -109,7 +124,7 @@ function spendQuarterOn(
   assert(third === afterTwo, "third action in the same quarter is rejected");
   assert(third.ap === 0, "rejected third action leaves AP at 0");
 
-  const nextQuarter = hotFire(afterTwo);
+  const nextQuarter = hotFireClear(afterTwo);
   assert(nextQuarter.ap === AP_PER_QUARTER, "advancing the quarter resets AP to 2");
   assert(
     nextQuarter.budget === afterTwo.budget + INCOME_PER_QUARTER,
@@ -165,12 +180,13 @@ function spendQuarterOn(
   // Raise thrust and flow to Era 1 gates, then fill progress.
   s = playResources(s);
   s = playResources(s);
-  s = hotFire(s);
+  s = hotFireClear(s);
   s = playFactory(s);
   s = playFactory(s);
-  s = hotFire(s);
+  s = hotFireClear(s);
   while (s.progress < 100) {
-    if (s.ap === 0) s = hotFire(s);
+    if (s.pendingEvent) s = clearEvents(s);
+    else if (s.ap === 0) s = hotFireClear(s);
     else s = playSimplify(s);
   }
   assert(s.progress === 100, "scripted Era 1 run reaches progress 100");
@@ -179,7 +195,7 @@ function spendQuarterOn(
   assert(s.reliability >= 50, "scripted Era 1 run meets Reliability gate");
   assert(gatesMet(s), "Era 1 gates are met before Hot-Fire");
   const qualifyAt = s.quarterIndex;
-  s = hotFire(s);
+  s = hotFireClear(s);
   assert(s.era === 2, "qualifying Era 1 advances to Era 2");
   assert(s.motorsBuilt === 1, "qualifying Era 1 builds one motor");
   assert(s.progress === 0, "new era resets build progress");
@@ -194,14 +210,15 @@ function spendQuarterOn(
 {
   let s = createInitialState();
   while (s.progress < 100) {
-    if (s.ap === 0) s = hotFire(s);
+    if (s.pendingEvent) s = clearEvents(s);
+    else if (s.ap === 0) s = hotFireClear(s);
     else s = playSimplify(s);
   }
   assert(s.progress === 100, "Simplify-only path can fill progress");
   assert(s.thrust < 30, "Simplify-only path leaves Thrust gate unmet");
   const eraBefore = s.era;
   const motorsBefore = s.motorsBuilt;
-  s = hotFire(s);
+  s = hotFireClear(s);
   assert(s.era === eraBefore, "progress 100 with an unmet gate does not qualify");
   assert(s.motorsBuilt === motorsBefore, "unmet gate does not increment motorsBuilt");
   assert(s.progress === 100, "unmet gate keeps progress at 100");
@@ -253,7 +270,7 @@ function spendQuarterOn(
 
   let three = createInitialState();
   three = deletePart(three, 11);
-  three = hotFire(three);
+  three = hotFireClear(three);
   three = deletePart(three, 13);
   three = deletePart(three, 16);
   assert(three.deletedParts.length === 3, "three optional deletions are allowed");
@@ -275,7 +292,7 @@ function spendQuarterOn(
   s = deletePart(s, 11);
   s = deletePart(s, 13);
   assert(s.reliability === 64, "two optional deletions drop Reliability to 64");
-  s = hotFire(s);
+  s = hotFireClear(s);
   s = deletePart(s, 16);
   assert(s.reliability === 56, "third deletion this era is still above the RUD line");
   const fragile: MotorWorksState = {
@@ -340,6 +357,10 @@ function spendQuarterOn(
   let guard = 0;
   while (s.phase !== "victory" && guard < 400) {
     guard++;
+    if (s.pendingEvent) {
+      s = clearEvents(s);
+      continue;
+    }
     if (s.rud) {
       s = restorePart(s);
       continue;
@@ -371,7 +392,7 @@ function spendQuarterOn(
       s = playQuestion(s);
       continue;
     }
-    s = hotFire(s);
+    s = hotFireClear(s);
   }
   assert(s.phase === "victory", "deterministic full run reaches Era 5 victory");
   assert(s.motorsBuilt === 5, "full run builds 5 motors");
@@ -412,7 +433,7 @@ function spendQuarterOn(
 {
   // Keep a couple of unused-path helpers honest.
   assert(playCard(createInitialState(), "question").reliability === 84, "Question Reliability +4");
-  const afterSpend = spendQuarterOn(createInitialState(), "simplify");
+  const afterSpend = clearEvents(spendQuarterOn(createInitialState(), "simplify"));
   assert(afterSpend.quarterIndex === 1, "spendQuarter helper advances");
 }
 

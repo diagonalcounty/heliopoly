@@ -1,6 +1,6 @@
 /**
- * Motor Works overlay (#391 / #392). Mounts a self-contained Arcade toy and
- * tears down every listener, timer, audio node, and DOM node on exit.
+ * Motor Works overlay (#391 / #392 / #393). Mounts a self-contained Arcade toy
+ * and tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
@@ -22,11 +22,20 @@ import {
 } from "./onboarding";
 import { ERA_PLATE_FALLBACK, ERA_PLATE_SRCS, eraPlateSrc } from "./plates";
 import {
+  canChooseEventOption,
+  decisionEvent,
+  eventCostsWaived,
+} from "./events";
+import {
+  DEFAULT_UI_SPEED,
+  ERA5_BENCHMARK_QUARTER,
   ERAS,
   PARTS,
+  SPEEDS,
   canDeletePart,
   canHotFire,
   canPlayCard,
+  canResolveEvent,
   canRestorePart,
   createInitialState,
   deletePart,
@@ -35,13 +44,18 @@ import {
   formatQuarter,
   hotFire,
   playCard,
+  resolveEvent,
   restorePart,
+  speedParams,
   timelineDelta,
   victoryDelta,
   type ActionCardId,
   type EraId,
+  type EventOptionId,
+  type GameSpeed,
   type PartId,
 } from "./sim";
+import { readSpeedBest, writeFinishedRun } from "./storage";
 
 const ROOT_ID = "motor-works-root";
 const HERO_SRC = "/arcade/motor-works/raptor-patent-hero.jpg";
@@ -166,7 +180,8 @@ export function openMotorWorks(opts: MountOpts): void {
 
   const abort = new AbortController();
   const { signal } = abort;
-  let state = createInitialState();
+  let speed: GameSpeed = DEFAULT_UI_SPEED;
+  let state = createInitialState(speed);
   let screen: "start" | "play" | "victory" = "start";
   let paused = document.visibilityState === "hidden";
   let plumeTimer: number | null = null;
@@ -174,8 +189,9 @@ export function openMotorWorks(opts: MountOpts): void {
   let shownPlate = eraPlateSrc(1);
   let playedCardThisTurn = false;
   let deletedPartThisTurn = false;
-  let status =
-    "You have 2 action points this quarter. Build the motor, then Hot-Fire.";
+  const startQuarterStatus = (forSpeed: GameSpeed) =>
+    `You have ${speedParams(forSpeed).apPerQuarter} action points this quarter. Build the motor, then Hot-Fire.`;
+  let status = startQuarterStatus(speed);
 
   preloadPlates();
 
@@ -246,6 +262,36 @@ export function openMotorWorks(opts: MountOpts): void {
     else renderPlay();
   };
 
+  const beginRun = () => {
+    unlockMotorAudio();
+    screen = "play";
+    state = createInitialState(speed);
+    shownPlate = eraPlateSrc(1);
+    playedCardThisTurn = false;
+    deletedPartThisTurn = false;
+    firing = false;
+    status = "Tap a card or a spare part. Hot-Fire ends the quarter.";
+    render();
+  };
+
+  const personalBestLine = (forSpeed: GameSpeed): string => {
+    const best = readSpeedBest(forSpeed);
+    if (!best) {
+      return `No personal best on ${SPEEDS[forSpeed].label} yet. Finish Raptor 3 to set one.`;
+    }
+    return `Personal best on ${SPEEDS[forSpeed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)} versus SpaceX.`;
+  };
+
+  const speedHint = (forSpeed: GameSpeed): string => {
+    if (forSpeed === "quick") {
+      return "Quick: 3 action points each quarter, cheaper builds, and a safer Reliability line.";
+    }
+    if (forSpeed === "marathon") {
+      return "Marathon: slower builds, tighter Budget, and one extra factory choice in each era.";
+    }
+    return "Standard: the original pace. 2 action points each quarter.";
+  };
+
   const renderStart = () => {
     root.innerHTML = `
       <div class="mw-shell mw-start">
@@ -271,27 +317,37 @@ export function openMotorWorks(opts: MountOpts): void {
           <h1>Feel the Power</h1>
           <p class="mw-headline">SpaceX took 24 years to build this. Beat their timeline.</p>
           <p class="mw-telemetry">250 tf thrust · 1,525 kg · Shieldless · First flown 2026</p>
+          <p class="mw-speed-label" id="mw-speed-label">Game speed — one turn is still one quarter</p>
+          <div class="mw-speed" role="group" aria-labelledby="mw-speed-label">
+            ${(["quick", "standard", "marathon"] as GameSpeed[])
+              .map((id) => {
+                const selected = id === speed;
+                return `<button type="button" class="mw-speed-btn ${selected ? "is-selected" : ""}" data-speed="${id}" aria-pressed="${selected}">${SPEEDS[id].label}</button>`;
+              })
+              .join("")}
+          </div>
+          <p class="mw-hint" id="mw-speed-hint">${speedHint(speed)}</p>
+          <p class="mw-best" id="mw-best">${personalBestLine(speed)}</p>
           <button type="button" class="mw-primary" id="mw-start">Start Building</button>
         </div>
       </div>
     `;
     bindMute();
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
-    root.querySelector("#mw-start")!.addEventListener(
-      "click",
-      () => {
-        unlockMotorAudio();
-        screen = "play";
-        state = createInitialState();
-        shownPlate = eraPlateSrc(1);
-        playedCardThisTurn = false;
-        deletedPartThisTurn = false;
-        status =
-          "Tap a card or a spare part. Hot-Fire ends the quarter.";
-        render();
-      },
-      { signal },
-    );
+    root.querySelectorAll<HTMLButtonElement>("[data-speed]").forEach((btn) => {
+      btn.addEventListener(
+        "click",
+        () => {
+          const next = btn.dataset.speed;
+          if (next === "quick" || next === "standard" || next === "marathon") {
+            speed = next;
+            render();
+          }
+        },
+        { signal },
+      );
+    });
+    root.querySelector("#mw-start")!.addEventListener("click", beginRun, { signal });
   };
 
   const bindPlate = (img: HTMLImageElement, era: EraId) => {
@@ -428,12 +484,14 @@ export function openMotorWorks(opts: MountOpts): void {
         }>
           ${ctaRestore ? "Restore Part" : "Hot-Fire"}
         </button>
+        ${eventCardHtml()}
       </div>
     `;
 
     bindMute();
     const plateImg = root.querySelector<HTMLImageElement>(".mw-plate-img");
     if (plateImg) bindPlate(plateImg, state.era);
+    bindEventCard();
 
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
@@ -536,8 +594,12 @@ export function openMotorWorks(opts: MountOpts): void {
             shownPlate = eraPlateSrc(beforeEra);
             status = `${eraBenchmark(beforeEra).motor} qualified. Next motor: ${eraBenchmark(next.era).motor}.`;
           } else {
-            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. 2 AP ready.`;
+            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${state.ap} AP ready.`;
           }
+        }
+        if (state.pendingEvent) {
+          const pending = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
+          if (pending) status = `${pending.title}. Pick one choice to keep building.`;
         }
         render();
         if (firing) {
@@ -553,9 +615,76 @@ export function openMotorWorks(opts: MountOpts): void {
     );
   };
 
+  const eventCardHtml = () => {
+    if (!state.pendingEvent) return "";
+    const event = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
+    if (!event) return "";
+    const waived = eventCostsWaived(state.budget, event);
+    const optionBtn = (id: EventOptionId) => {
+      const option = id === "a" ? event.optionA : event.optionB;
+      const enabled = canResolveEvent(state, id);
+      const costNote =
+        waived && (option.effect.budget ?? 0) < 0
+          ? " Budget cost waived — you cannot pay either choice."
+          : "";
+      return `<button type="button" class="mw-event-option" data-event-option="${id}" ${enabled ? "" : "disabled"}>
+        <strong>${option.title}</strong>
+        <span>${option.blurb}${costNote}</span>
+      </button>`;
+    };
+    return `<div class="mw-event" id="mw-event" role="dialog" aria-modal="true" aria-labelledby="mw-event-title">
+      <div class="mw-event-card">
+        <p class="mw-kicker">${event.kind === "marathon" ? "Marathon factory choice" : "Era decision"} · ${eraBenchmark(event.era).motor}</p>
+        <h2 id="mw-event-title">${event.title}</h2>
+        <p>${event.body}</p>
+        ${optionBtn("a")}
+        ${optionBtn("b")}
+      </div>
+    </div>`;
+  };
+
+  const bindEventCard = () => {
+    root.querySelectorAll<HTMLButtonElement>("[data-event-option]").forEach((btn) => {
+      btn.addEventListener(
+        "click",
+        () => {
+          unlockMotorAudio();
+          const id = btn.dataset.eventOption;
+          if (id !== "a" && id !== "b") return;
+          if (!canChooseEventOption(state.budget, decisionEvent(state.pendingEvent!.kind, state.pendingEvent!.era)!, id)) {
+            status = "That choice needs more Budget.";
+            render();
+            return;
+          }
+          const next = resolveEvent(state, id);
+          if (next === state) {
+            status = "That choice needs more Budget.";
+          } else {
+            state = next;
+            if (state.pendingEvent) {
+              const pending = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
+              status = pending
+                ? `${pending.title}. Pick one choice to keep building.`
+                : "Choice locked in. Keep building.";
+            } else {
+              status = "Choice locked in. Keep building.";
+            }
+          }
+          render();
+        },
+        { signal },
+      );
+    });
+  };
+
   const renderVictory = () => {
     const q = state.qualificationQuarters[5] ?? state.quarterIndex;
-    const delta = victoryDelta(state) ?? 97 - q;
+    const delta = victoryDelta(state) ?? ERA5_BENCHMARK_QUARTER - q;
+    writeFinishedRun(state);
+    const best = readSpeedBest(state.speed);
+    const bestLine = best
+      ? `Personal best on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}`
+      : `Personal best on ${SPEEDS[state.speed].label}: this run`;
     root.innerHTML = `
       <div class="mw-shell mw-victory">
         <header class="mw-top">
@@ -565,16 +694,20 @@ export function openMotorWorks(opts: MountOpts): void {
         <div class="mw-victory-card">
           <p class="mw-fig-badge">FIG. 5 · RAPTOR 3</p>
           <h1>You beat the stand</h1>
-          <p>Final date <strong>${formatQuarter(q)}</strong></p>
+          <p>SpaceX benchmark <strong>${formatQuarter(ERA5_BENCHMARK_QUARTER)}</strong></p>
+          <p>This run finished <strong>${formatQuarter(q)}</strong></p>
           <p>SpaceX timeline <strong>${deltaLabel(delta)}</strong></p>
+          <p id="mw-victory-best">${bestLine}</p>
           <p>Motors built <strong>${state.motorsBuilt}</strong></p>
           <p>5-Step Flow grade <strong>${fiveStepGrade(state)}</strong></p>
           <p class="mw-hint">Question, delete spare parts, simplify, accelerate, then automate. That is the 5-step flow.</p>
+          <button type="button" class="mw-primary" id="mw-restart">Restart</button>
           <button type="button" class="mw-primary" id="mw-done">Back to Arcade</button>
         </div>
       </div>
     `;
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
+    root.querySelector("#mw-restart")!.addEventListener("click", beginRun, { signal });
     root.querySelector("#mw-done")!.addEventListener("click", close, { signal });
   };
 
