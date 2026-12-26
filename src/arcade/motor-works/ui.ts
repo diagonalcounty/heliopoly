@@ -743,9 +743,7 @@ export function openMotorWorks(opts: MountOpts): void {
             }).join("")}
           </div>
         </div>
-        <p class="mw-status" id="mw-assembly-status" aria-live="polite">${
-          complete ? ASSEMBLY_SUMMARY : assemblyStatus
-        }</p>
+        <p class="mw-status" id="mw-assembly-status" aria-live="polite">${assemblyStatus}</p>
         ${
           complete
             ? `<p class="mw-assembly-summary" id="mw-assembly-summary">${ASSEMBLY_SUMMARY}</p>`

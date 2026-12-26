@@ -875,9 +875,20 @@ test.describe("Motor Works assembly intro #398", () => {
       await placeByTap(page, "chamber");
       await expect(page.locator("#mw-assembly-status")).toHaveText(TEACH.chamber);
       await placeByTap(page, "nozzle");
+      await expect(page.locator("#mw-assembly-status")).toHaveText(TEACH.nozzle);
+      await expect(page.locator("#mw-assembly-status")).not.toHaveText(
+        "Turbopump feeds fuel → Injector sprays → Chamber burns → Nozzle pushes thrust.",
+      );
       await expect(page.locator("#mw-assembly-summary")).toHaveText(
         "Turbopump feeds fuel → Injector sprays → Chamber burns → Nozzle pushes thrust.",
       );
+      await expect(page.locator("#mw-assembly-summary")).toHaveCount(1);
+      const summaryHits = await page.locator("#motor-works-root").evaluate((root) => {
+        const line =
+          "Turbopump feeds fuel → Injector sprays → Chamber burns → Nozzle pushes thrust.";
+        return root.innerText.split(line).length - 1;
+      });
+      expect(summaryHits, "summary line appears once").toBe(1);
       await expect(page.locator("#mw-assembly-done")).toHaveText("Start Turn 1");
       await assertTouchTarget(page, "#mw-assembly-done");
       await page.locator("#mw-assembly-done").click();
