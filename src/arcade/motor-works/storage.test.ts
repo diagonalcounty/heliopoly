@@ -4,10 +4,13 @@
  */
 import { createInitialState, type MotorWorksState } from "./sim";
 import {
+  ASSEMBLY_STORAGE_KEY,
   BEST_STORAGE_KEY,
   parsePersonalBestMap,
+  readAssemblyDone,
   readPersonalBests,
   readSpeedBest,
+  writeAssemblyDone,
   writeFinishedRun,
   type KeyValueStore,
   type PersonalBestMap,
@@ -191,6 +194,29 @@ function finished(
   const store = memoryStore();
   const map = writeFinishedRun(unfinished, "2026-12-26T18:00:00.000Z", store);
   assert(map.quick == null, "an unfinished run does not write a personal best");
+}
+
+{
+  const store = memoryStore();
+  assert(readAssemblyDone(store) === false, "missing assembly key means not done");
+  writeAssemblyDone(store);
+  assert(store.data[ASSEMBLY_STORAGE_KEY] === "done", "finishing assembly stores done");
+  assert(readAssemblyDone(store) === true, "done assembly is remembered");
+  const invalid = memoryStore({ [ASSEMBLY_STORAGE_KEY]: "yes" });
+  assert(readAssemblyDone(invalid) === false, "invalid assembly value means not done");
+  assert(readAssemblyDone(null) === false, "unavailable assembly storage means not done");
+  assert(
+    readAssemblyDone(throwingStore()) === false,
+    "throwing assembly reads mean not done",
+  );
+  let threw = false;
+  try {
+    writeAssemblyDone(throwingStore());
+    writeAssemblyDone(null);
+  } catch {
+    threw = true;
+  }
+  assert(threw === false, "assembly writes stay wrapped in try/catch");
 }
 
 if (failed > 0) {
