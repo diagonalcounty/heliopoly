@@ -106,6 +106,105 @@ async function removeInspectedPart(page: Page): Promise<void> {
 
 const ASSEMBLY_KEY = "heliopoly.motorWorks.assembly.v1";
 
+async function dismissLaunch(page: Page): Promise<void> {
+  await expect(page.locator("#mw-launch")).toBeVisible();
+  const next = page.locator("#mw-launch-next");
+  await expect(next).toBeEnabled({ timeout: 8_000 });
+  await next.click();
+  await expect(page.locator("#mw-launch")).toHaveCount(0);
+}
+
+async function gaugeValue(page: Page, name: string): Promise<number> {
+  const text = await page.locator(`[data-gauge="${name}"] b`).innerText();
+  return Number.parseInt(text.replace("%", ""), 10);
+}
+
+async function gaugeNeed(page: Page, name: string): Promise<number> {
+  const text = await page.locator(`[data-gauge="${name}"] i`).innerText();
+  const match = text.match(/(\d+)/);
+  return match ? Number.parseInt(match[1]!, 10) : 0;
+}
+
+async function movesLeft(page: Page): Promise<number> {
+  const text = await page.locator(".mw-gauges").innerText();
+  if (text.includes("0 Moves left") || text.includes("0 moves left")) return 0;
+  const match = text.match(/(\d+) Moves? left/);
+  return match ? Number.parseInt(match[1]!, 10) : 0;
+}
+
+async function restoreIfNeeded(page: Page): Promise<void> {
+  const cta = page.locator("#mw-cta");
+  if ((await cta.count()) === 0) return;
+  if ((await cta.innerText()) === "Restore Part") {
+    await cta.click();
+  }
+}
+
+async function playUntilLaunchOrVictory(page: Page): Promise<"launch" | "victory"> {
+  for (let step = 0; step < 220; step++) {
+    if ((await page.locator("#mw-mission-wall").count()) > 0) return "victory";
+    if ((await page.locator("#mw-launch").count()) > 0) return "launch";
+    if ((await page.locator("#mw-assembly-skip").count()) > 0) {
+      await page.locator("#mw-assembly-skip").click();
+      continue;
+    }
+    await resolveEvents(page);
+    await restoreIfNeeded(page);
+    if ((await page.locator("#mw-launch").count()) > 0) return "launch";
+    if ((await page.locator(".mw-play").count()) === 0) continue;
+
+    const progress = await gaugeValue(page, "build");
+    const thrust = await gaugeValue(page, "thrust");
+    const flow = await gaugeValue(page, "flow");
+    const reliability = await gaugeValue(page, "reliability");
+    const thrustNeed = await gaugeNeed(page, "thrust");
+    const flowNeed = await gaugeNeed(page, "flow");
+    const reliabilityNeed = await gaugeNeed(page, "reliability");
+    const ap = await movesLeft(page);
+    const budgetText = await page.locator('[data-stat="budget"] strong').innerText();
+    const budget = Number.parseInt(budgetText, 10);
+
+    if (ap <= 0 || (progress >= 100 && thrust >= thrustNeed && flow >= flowNeed && reliability >= reliabilityNeed)) {
+      await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+      await page.locator("#mw-cta").click();
+      await expect
+        .poll(async () => {
+          if ((await page.locator("#mw-launch").count()) > 0) return "launch";
+          if ((await page.locator("#mw-mission-wall").count()) > 0) return "victory";
+          if ((await page.locator("#mw-event").count()) > 0) return "event";
+          if ((await page.locator("#mw-cta").innerText()) === "Restore Part") return "rud";
+          const firing = await page.locator("#motor-works-root").evaluate((el) =>
+            el.classList.contains("is-firing"),
+          );
+          return firing ? "firing" : "play";
+        })
+        .not.toBe("firing");
+      continue;
+    }
+
+    if (reliability < Math.max(40, reliabilityNeed)) {
+      await page.locator('[data-card="question"]').click();
+      continue;
+    }
+    if (thrust < thrustNeed && budget >= 10) {
+      await page.locator('[data-card="resources"]').click();
+      continue;
+    }
+    if (flow < flowNeed && budget >= 8) {
+      await page.locator('[data-card="factory"]').click();
+      continue;
+    }
+    if (progress < 100) {
+      if (budget >= 8) await page.locator('[data-card="factory"]').click();
+      else if (budget >= 10) await page.locator('[data-card="resources"]').click();
+      else await page.locator('[data-card="simplify"]').click();
+      continue;
+    }
+    await page.locator('[data-card="question"]').click();
+  }
+  throw new Error("Motor Works autoplay did not reach a launch or victory");
+}
+
 async function seedAssemblyDone(page: Page): Promise<void> {
   await page.addInitScript((key) => {
     try {
@@ -262,7 +361,9 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       }
     }
     await expect(page.locator(".mw-gauges")).toContainText("100%");
-    await hotFire();
+    await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+    await page.locator("#mw-cta").click();
+    await dismissLaunch(page);
     await expect(page.locator(".mw-fig-badge")).toHaveText("FIG. 2 · MERLIN 1D");
     await assertPlateLoaded(page, ERA_PLATES[1]);
     await expect(page.locator(".mw-node")).toHaveCount(9);
@@ -745,7 +846,9 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       }
     }
     await expect(page.locator(".mw-gauges")).toContainText("100%");
-    await hotFire();
+    await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+    await page.locator("#mw-cta").click();
+    await dismissLaunch(page);
     await expect(page.locator(".mw-fig-badge")).toHaveText("FIG. 2 · MERLIN 1D");
     await expect(page.locator('[data-card="resources"] strong')).toHaveText("Add welders");
     await expect(page.locator('[data-card="factory"] strong')).toHaveText("Clear weld queue");
@@ -1279,5 +1382,90 @@ test.describe("Motor Works assembly intro #398", () => {
       .first()
       .evaluate((el) => getComputedStyle(el).animationName);
     expect(animation === "none" || animation === "").toBeTruthy();
+  });
+
+  test("engine qualification cuts to a patent-art launch with altitude and Next Engine", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const errors = await collectConsoleErrors(page);
+    await seedAssemblyDone(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "quick");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+    const reached = await playUntilLaunchOrVictory(page);
+    expect(reached).toBe("launch");
+    await expect(page.locator("#mw-launch")).toHaveAttribute("data-launch-era", "1");
+    await expect(page.locator("#mw-launch")).toContainText("Merlin 1A qualified");
+    await expect(page.locator("#mw-launch")).toContainText("island pad");
+    await expect(page.locator("#mw-launch-alt")).toContainText("Altitude");
+    await expect(page.locator("#mw-launch-alt")).toContainText("km");
+    await expect(page.locator("#mw-launch-medal")).toContainText("medal");
+    await expect(page.locator(".mw-launch-svg")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await assertTouchTarget(page, "#mw-launch-next");
+    const altBefore = await page.locator("#mw-launch-alt").innerText();
+    await dismissLaunch(page);
+    expect(altBefore).toMatch(/Altitude \d+ km/);
+    await expect(page.locator(".mw-fig-badge")).toHaveText("FIG. 2 · MERLIN 1D");
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("victory replaces the report card with a Mission Wall of five medals", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const errors = await collectConsoleErrors(page);
+    await seedAssemblyDone(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "quick");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+    const seenEras = new Set<string>();
+    for (let era = 1; era <= 5; era++) {
+      const reached = await playUntilLaunchOrVictory(page);
+      expect(reached, `era ${era} should launch`).toBe("launch");
+      const launchEra = await page.locator("#mw-launch").getAttribute("data-launch-era");
+      expect(launchEra).toBe(String(era));
+      seenEras.add(launchEra ?? "");
+      await expect(page.locator("#mw-launch-alt")).toContainText("km");
+      if (era < 5) {
+        await expect(page.locator("#mw-launch-next")).toHaveText("Next Engine");
+      } else {
+        await expect(page.locator("#mw-launch-next")).toHaveText("See Mission Wall");
+        await expect(page.locator("#mw-launch")).toContainText("Raptor 3");
+      }
+      await dismissLaunch(page);
+    }
+
+    expect([...seenEras]).toEqual(["1", "2", "3", "4", "5"]);
+    await expect(page.locator("#mw-mission-wall")).toBeVisible();
+    await expect(page.locator("#mw-mission-wall")).toContainText("Mission Wall");
+    await expect(page.locator("[data-medal-era]")).toHaveCount(5);
+    for (const era of [1, 2, 3, 4, 5]) {
+      await expect(page.locator(`[data-medal-era="${era}"]`)).toHaveAttribute(
+        "data-medal",
+        /bronze|silver|gold/,
+      );
+    }
+    await expect(page.locator("#mw-wall-best-launch")).toContainText("Best launch");
+    await expect(page.locator("#mw-wall-best-launch")).toContainText("km");
+    await expect(page.locator("#mw-wall-speed")).toContainText("Speed record");
+    await expect(page.locator("#mw-wall-parts")).toContainText("Fewest parts");
+    await expect(page.locator("#mw-wall-kabooms")).toContainText("Kabooms");
+    await expect(page.locator("#mw-mission-wall")).not.toContainText("5-Step Flow grade");
+    await expect(page.locator("#mw-fly-again")).toHaveText("Fly Again");
+    await assertTouchTarget(page, "#mw-fly-again");
+    await assertNoHorizontalOverflow(page);
+    await page.locator("#mw-fly-again").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    await expect(page.locator(".mw-play-top")).toContainText("Q1 2002");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
 });
