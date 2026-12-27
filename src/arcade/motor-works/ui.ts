@@ -81,7 +81,20 @@ import {
   type GuideGauge,
 } from "./onboarding";
 import { ERA_PLATE_FALLBACK, ERA_PLATE_SRCS, eraPlateSrc } from "./plates";
-import { eraCardCopy, timelineRace } from "./race";
+import { eraCardCopy } from "./cards";
+import {
+  PAYOFF_MS,
+  cardPayoffKind,
+  hotFireKaboomStatus,
+  kaboomLogLabel,
+  payoffCueLabel,
+  payoffMarkup,
+  payoffStage,
+  requiredKaboomStatus,
+  spareYankStatus,
+  type PayoffKind,
+} from "./payoff";
+import { timelineRace } from "./race";
 import {
   canChooseEventOption,
   decisionEvent,
@@ -271,6 +284,12 @@ export function openMotorWorks(opts: MountOpts): void {
   let popoverReason: string | null = null;
   let rudBoom = false;
   let rudBoomTimer: number | null = null;
+  let payoff: PayoffKind | null = null;
+  let payoffYank: { partId: PartId; x: number; y: number } | null = null;
+  let payoffTimer: number | null = null;
+  let payoffCue: string | null = null;
+  let kaboomCount = 0;
+  let scrapCount = 0;
   let rudCause: RudCause | null = null;
   let hotFireCalloutLines: HotFireCallout[] | null = null;
   let hotFireCalloutTimer: number | null = null;
@@ -324,6 +343,67 @@ export function openMotorWorks(opts: MountOpts): void {
   const stopRudBoom = () => {
     clearRudBoomTimer();
     rudBoom = false;
+  };
+
+  const clearPayoffTimer = () => {
+    if (payoffTimer != null) {
+      window.clearTimeout(payoffTimer);
+      payoffTimer = null;
+    }
+  };
+
+  const stopPayoff = () => {
+    clearPayoffTimer();
+    payoff = null;
+    payoffYank = null;
+    payoffCue = null;
+  };
+
+  const cutawayIsOffscreen = () => {
+    const cutaway = root.querySelector<HTMLElement>(".mw-cutaway");
+    if (!cutaway) return false;
+    const box = cutaway.getBoundingClientRect();
+    const visible = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
+    return box.top < 0 || visible < box.height * 0.55 || box.bottom < 0;
+  };
+
+  const maybeShowPayoffCue = (kind: PayoffKind) => {
+    payoffCue = null;
+    if (payoffStage(kind) !== "cutaway") return;
+    const narrowPortrait =
+      window.innerWidth <= 899 ||
+      window.matchMedia("(orientation: portrait)").matches;
+    if (!narrowPortrait) return;
+    if (!cutawayIsOffscreen()) return;
+    payoffCue = payoffCueLabel(kind);
+  };
+
+  const startPayoff = (
+    kind: PayoffKind,
+    yank?: { partId: PartId; x: number; y: number } | null,
+  ) => {
+    stopPayoff();
+    payoff = kind;
+    payoffYank = yank ?? null;
+    maybeShowPayoffCue(kind);
+    if (!reducedMotion() && !paused) clearGaugePopTimer();
+    payoffTimer = window.setTimeout(() => {
+      payoffTimer = null;
+      payoff = null;
+      payoffYank = null;
+      payoffCue = null;
+      if (pendingGaugePops) {
+        clearGaugePopTimer();
+        gaugePopTimer = window.setTimeout(() => {
+          gaugePopTimer = null;
+          pendingGaugePops = null;
+          if (document.body.contains(root)) {
+            root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
+          }
+        }, GAUGE_POP_MS);
+      }
+      if (document.body.contains(root)) render();
+    }, PAYOFF_MS);
   };
 
   const clearHotFireCallouts = () => {
@@ -380,9 +460,22 @@ export function openMotorWorks(opts: MountOpts): void {
     }, GAUGE_POP_MS);
   };
 
+  const paintYankFlight = () => {
+    const ghost = root.querySelector<HTMLElement>(".mw-yank-part");
+    const bin = root.querySelector<HTMLElement>("#mw-scrap-bin");
+    if (!ghost || !bin) return;
+    const from = ghost.getBoundingClientRect();
+    const to = bin.getBoundingClientRect();
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    ghost.style.setProperty("--dx", `${dx}px`);
+    ghost.style.setProperty("--dy", `${dy}px`);
+  };
+
   const paintGaugePops = () => {
     root.querySelectorAll(".mw-delta-pop").forEach((node) => node.remove());
     if (!pendingGaugePops) return;
+    if (payoff && !reducedMotion() && !paused) return;
     const pops: Array<{ selector: string; delta: number; label: string }> = [
       { selector: '[data-gauge="thrust"]', delta: pendingGaugePops.thrust, label: "Thrust" },
       { selector: '[data-gauge="flow"]', delta: pendingGaugePops.flow, label: "Flow" },
@@ -416,6 +509,7 @@ export function openMotorWorks(opts: MountOpts): void {
     clearPlumeTimer();
     clearGaugePops();
     stopRudBoom();
+    stopPayoff();
     clearHotFireCallouts();
     rudCause = null;
     closePopover();
@@ -539,6 +633,14 @@ export function openMotorWorks(opts: MountOpts): void {
       "is-rud-stamp",
       restoreSpotlightOn(state) && reducedMotion() && screen === "play",
     );
+    root.classList.toggle(
+      "is-payoff",
+      payoff != null && screen === "play",
+    );
+    root.classList.toggle(
+      "is-lighter",
+      payoff === "spareYank" && screen === "play",
+    );
     if (screen === "start") renderStart();
     else if (screen === "assembly") renderAssembly();
     else if (screen === "victory") renderVictory();
@@ -565,8 +667,11 @@ export function openMotorWorks(opts: MountOpts): void {
     helpOpen = null;
     howtoOpen = false;
     guideDismissed = isGuideDismissed();
+    kaboomCount = 0;
+    scrapCount = 0;
     clearGaugePops();
     stopRudBoom();
+    stopPayoff();
     clearHotFireCallouts();
     rudCause = null;
     closePopover();
@@ -633,9 +738,9 @@ export function openMotorWorks(opts: MountOpts): void {
       <div class="mw-howto-card">
         <h2 id="mw-howto-title">How to Play</h2>
         <ol class="mw-howto-steps">
-          <li>Pick your moves.</li>
-          <li>Watch the gauges jump.</li>
-          <li>Hot-Fire, then see if you beat SpaceX's date.</li>
+          <li>Pick a card and work the motor.</li>
+          <li>Yank gold spare parts into the scrap bin.</li>
+          <li>Hot-Fire the motor, then race SpaceX's date.</li>
         </ol>
         <h3 class="mw-howto-legend-title">What the words mean</h3>
         <ul class="mw-howto-legend" id="mw-help-legend">${legend}</ul>
@@ -982,6 +1087,11 @@ export function openMotorWorks(opts: MountOpts): void {
                   }).join("")}
                   <div class="mw-plume" aria-hidden="true"></div>
                   ${standPlateFxHtml()}
+                  ${
+                    payoff && payoffStage(payoff) === "cutaway"
+                      ? payoffMarkup(payoff, payoffYank)
+                      : ""
+                  }
                 </div>
                 ${standStageFxHtml()}
                 ${
@@ -989,8 +1099,17 @@ export function openMotorWorks(opts: MountOpts): void {
                     ? `<p class="mw-rud-stamp" id="mw-rud-stamp">RUD</p>`
                     : ""
                 }
+                ${
+                  payoff === "spareYank"
+                    ? `<p class="mw-lighter" id="mw-lighter">Lighter!</p>`
+                    : ""
+                }
+                <div class="mw-scrap ${scrapCount > 0 ? "has-scrap" : ""}" id="mw-scrap-bin" aria-label="Scrap bin, ${scrapCount} spare ${scrapCount === 1 ? "part" : "parts"}">
+                  <span>Scrap bin</span>
+                  <b>${scrapCount}</b>
+                </div>
               </div>
-              <p class="mw-hint" id="mw-stand-hint">Tap a numbered part to look at it. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
+              <p class="mw-hint" id="mw-stand-hint">Tap a numbered part to look at it. Gold spare parts like the sensor bracket can go in the scrap bin. The turbopump and injector must stay — they feed and spray the fuel.</p>
             </div>
             <div class="mw-gauges" aria-label="Motor gauges">
               ${gaugeTileHtml({
@@ -1048,6 +1167,11 @@ export function openMotorWorks(opts: MountOpts): void {
                   </div>`,
                 )
                 .join("")}
+              ${
+                payoff && payoffStage(payoff) === "factory"
+                  ? payoffMarkup(payoff)
+                  : ""
+              }
             </div>
           </div>
           <div class="mw-play-controls">
@@ -1065,6 +1189,11 @@ export function openMotorWorks(opts: MountOpts): void {
             <div class="mw-status-row">
               <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
             </div>
+            ${
+              payoffCue
+                ? `<p class="mw-payoff-cue" id="mw-payoff-cue" aria-live="polite">${payoffCue}</p>`
+                : ""
+            }
             <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
               ${CARD_IDS
                 .map((id) => {
@@ -1081,6 +1210,7 @@ export function openMotorWorks(opts: MountOpts): void {
                 .join("")}
             </div>
             <div class="mw-action-dock">
+              <p class="mw-kaboom-log" id="mw-kaboom-log">${kaboomLogLabel(kaboomCount)}</p>
               ${
                 restoreSpotlightOn(state)
                   ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
@@ -1112,6 +1242,7 @@ export function openMotorWorks(opts: MountOpts): void {
     bindEventCard();
     bindAssemblyReplay();
     paintGaugePops();
+    paintYankFlight();
 
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelectorAll<HTMLButtonElement>("[data-card]").forEach((btn) => {
@@ -1137,12 +1268,13 @@ export function openMotorWorks(opts: MountOpts): void {
             queueGaugePops(before, next);
             state = next;
             noteSuccessfulMove(before, next);
+            startPayoff(cardPayoffKind(card));
             playMotorCue("partDelete");
             motorHaptic("partDelete");
             if (card === "automate" && wasted) {
-              status = "Locked-In Waste: you automated a spare part that was still there.";
+              status = "Locked-In Waste: robots stacked on a spare part that was still there.";
             } else if (card === "factory") {
-              status = "Bottleneck cleared. Flow is how fast the factory can work.";
+              status = "Line unjammed. Flow is how fast the factory can work.";
             } else {
               status = `${eraCardCopy(state.era, card).title} done. ${movesLeftLabel(state.ap)}`;
             }
@@ -1205,10 +1337,12 @@ export function openMotorWorks(opts: MountOpts): void {
         awaitingDateCheck = !guideDismissed && beforeQuarter <= 2;
         if (didRud) {
           playMotorCue("rud");
+          stopPayoff();
           startRudBoom();
           rudCause = rudCauseFromHotFire();
           closePopover();
-          status = "RUD — Rapid Unscheduled Disassembly. The motor broke on the stand. Restore Part.";
+          kaboomCount += 1;
+          status = hotFireKaboomStatus();
         } else {
           playMotorCue("hotFire");
           motorHaptic("hotFire");
@@ -1332,13 +1466,18 @@ export function openMotorWorks(opts: MountOpts): void {
     if (!part.optional) {
       playMotorCue("rud");
       motorHaptic("partDelete");
+      stopPayoff();
       startRudBoom();
       rudCause = rudCauseFromPart(part.name);
-      status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
+      kaboomCount += 1;
+      status = requiredKaboomStatus(part.name);
     } else {
       playMotorCue("partDelete");
       motorHaptic("partDelete");
-      status = `Removed the ${part.name}. Later builds this era go faster.`;
+      scrapCount += 1;
+      const pos = nodePos(state.era, id);
+      startPayoff("spareYank", { partId: id, x: pos.x, y: pos.y });
+      status = spareYankStatus(part.name);
     }
     render();
   };
@@ -1494,6 +1633,7 @@ export function openMotorWorks(opts: MountOpts): void {
         clearPlumeTimer();
         clearGaugePops();
         stopRudBoom();
+        stopPayoff();
         clearHotFireCallouts();
         pauseMotorAudio();
       } else {

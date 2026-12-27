@@ -49,26 +49,27 @@ export const HELP_TOPICS: Record<HelpId, HelpTopic> = {
   },
   bottleneck: {
     id: "bottleneck",
-    name: "Bottleneck",
+    name: "Unjam the Line",
     sentence:
-      "A bottleneck is the slowest spot in the factory. Clearing it helps work move faster.",
+      "Unjam the Line clears the slowest spot in the factory so work can move faster.",
   },
   question: {
     id: "question",
-    name: "Ask if needed",
+    name: "Do We Need This",
     sentence:
       "This asks if a part is truly needed. If it is not, the motor gets more reliable.",
   },
   simplify: {
     id: "simplify",
-    name: "Simplify",
-    sentence: "Simplify means make the path simpler, so work moves faster.",
+    name: "Cut the Extra Steps",
+    sentence:
+      "Cut the Extra Steps means drop work the motor does not need, so the factory moves faster.",
   },
   rud: {
     id: "rud",
     name: "RUD",
     sentence:
-      "RUD means the motor blew up on the test stand. Put the part back before you fire again.",
+      "RUD means Rapid Unscheduled Disassembly — a Kaboom on the test stand. Put the part back and fire again.",
   },
   eraGoal: {
     id: "eraGoal",
