@@ -8,6 +8,7 @@ import {
   engineMedal,
   launchAltitudeKm,
   launchLeadQuarters,
+  medalCopy,
   medalLabel,
   missionReachLabel,
   missionWallStats,
@@ -120,6 +121,21 @@ const ERAS: EraId[] = [1, 2, 3, 4, 5];
     "thin Reliability margin blocks Gold",
   );
   assert(medalLabel("gold") === "Gold", "Gold label is player-facing");
+  assert(
+    medalCopy("bronze", 12, 3).includes("Kabooms") &&
+      !medalCopy("bronze", 12, 3).includes("finish earlier"),
+    "ahead Bronze with Kabooms advises fewer Kabooms",
+  );
+  assert(
+    medalCopy("bronze", -2, 0).includes("finish earlier") &&
+      !medalCopy("bronze", -2, 0).includes("Kabooms"),
+    "behind Bronze with a clean motor advises finishing earlier",
+  );
+  assert(
+    medalCopy("bronze", -2, 3).includes("finish earlier") &&
+      medalCopy("bronze", -2, 3).includes("Kabooms"),
+    "behind Bronze with Kabooms mentions both reasons",
+  );
 }
 
 {

@@ -175,14 +175,29 @@ export function medalLabel(tier: MedalTier): string {
   return "Bronze";
 }
 
-export function medalCopy(tier: MedalTier): string {
+export function medalCopy(
+  tier: MedalTier,
+  leadQuarters = 0,
+  kaboomsThisEra = 0,
+): string {
   if (tier === "gold") {
     return "Gold medal — far ahead of SpaceX, and the motor stayed clean.";
   }
   if (tier === "silver") {
     return "Silver medal — you qualified on a strong, steady run.";
   }
-  return "Bronze medal — the engine qualified. Next time, finish earlier and keep it clean.";
+  const behind = leadQuarters < 0;
+  const tooManyKabooms = kaboomsThisEra > 1;
+  if (behind && tooManyKabooms) {
+    return "Bronze medal — the engine qualified. Next time, finish earlier and keep Kabooms down.";
+  }
+  if (tooManyKabooms) {
+    return "Bronze medal — the engine qualified. Next time, keep Kabooms down so the motor stays cleaner.";
+  }
+  if (behind) {
+    return "Bronze medal — the engine qualified. Next time, finish earlier than SpaceX.";
+  }
+  return "Bronze medal — the engine qualified. Next time, keep the motor cleaner.";
 }
 
 export function leadCopy(leadQuarters: number): string {
@@ -326,7 +341,7 @@ function eraPadArt(era: EraId): string {
       <path d="M42 236 v-18 h10" fill="none" stroke="#8fd4ff" stroke-width="1.1"/>
       <rect x="148" y="232" width="70" height="18" rx="2" fill="#243044" stroke="#ffc857" stroke-width="1.1"/>
       <circle cx="183" cy="241" r="5" fill="none" stroke="#ffc857" stroke-width="0.9"/>
-      <text x="183" y="228" text-anchor="middle" fill="#ffc857" font-size="7">DRONE SHIP</text>
+      <text x="183" y="262" text-anchor="middle" fill="#ffc857" font-size="7">DRONE SHIP</text>
       <g class="mw-launch-booster" data-launch-booster>
         <rect x="175" y="158" width="16" height="62" rx="2" fill="#1b2a44" stroke="#8fd4ff" stroke-width="1.2"/>
         <path class="mw-launch-land-burn" d="M177 220 q8 14 12 0" fill="#ffb347"/>
@@ -400,7 +415,7 @@ export function renderLaunchHtml(
         <p class="mw-launch-lead">${leadCopy(record.leadQuarters)}</p>
         <p class="mw-launch-medal is-${record.medal}" id="mw-launch-medal">${medalLabel(record.medal)} medal</p>
         <p class="mw-launch-copy">${record.sceneCopy}</p>
-        <p class="mw-hint">${medalCopy(record.medal)}</p>
+        <p class="mw-hint">${medalCopy(record.medal, record.leadQuarters, record.kaboomsThisEra)}</p>
       </div>
       <button type="button" class="mw-primary" id="mw-launch-next" ${
         opts.skipReady ? "" : "disabled"

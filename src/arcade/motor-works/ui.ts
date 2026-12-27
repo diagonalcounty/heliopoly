@@ -312,6 +312,7 @@ export function openMotorWorks(opts: MountOpts): void {
   let launchSkipReady = false;
   let launchPlayback: LaunchPlaybackHandle | null = null;
   let launchAltitudeKm = 0;
+  let launchInstance = 0;
   const startQuarterStatus = (forSpeed: GameSpeed) => {
     const n = speedParams(forSpeed).apPerQuarter;
     const moves = n === 1 ? "1 Move" : `${n} Moves`;
@@ -697,6 +698,7 @@ export function openMotorWorks(opts: MountOpts): void {
     activeLaunch = null;
     launchSkipReady = false;
     launchAltitudeKm = 0;
+    launchInstance = 0;
     stopLaunchPlayback();
     clearGaugePops();
     stopRudBoom();
@@ -1376,12 +1378,9 @@ export function openMotorWorks(opts: MountOpts): void {
         } else {
           playMotorCue("hotFire");
           motorHaptic("hotFire");
-          queueHotFireCallouts(before, next);
           if (qualified) {
             playMotorCue("qualify");
             motorHaptic("qualify");
-          }
-          if (qualified) {
             const qualifyQuarter =
               next.qualificationQuarters[beforeEra] ?? beforeQuarter;
             activeLaunch = recordEngineLaunch({
@@ -1391,6 +1390,7 @@ export function openMotorWorks(opts: MountOpts): void {
               kaboomsThisEra,
             });
             launchRecords = [...launchRecords, activeLaunch];
+            launchInstance += 1;
             launchSkipReady = reducedMotion() || paused;
             launchAltitudeKm = launchSkipReady ? activeLaunch.altitudeKm : 0;
             screen = "launch";
@@ -1398,9 +1398,14 @@ export function openMotorWorks(opts: MountOpts): void {
             awaitingDateCheck = false;
             shownPlate = eraPlateSrc(beforeEra);
             status = `${eraBenchmark(beforeEra).motor} qualified. ${nextLaunchLabel(beforeEra)}.`;
+            clearHotFireCallouts();
+            clearGaugePops();
+            clearPlumeTimer();
+            stopPayoff();
             render();
             return;
           }
+          queueHotFireCallouts(before, next);
           status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
         }
         if (state.pendingEvent) {
@@ -1618,17 +1623,27 @@ export function openMotorWorks(opts: MountOpts): void {
   };
 
   const renderLaunch = () => {
-    stopLaunchPlayback();
     const record = activeLaunch;
     if (!record) {
       screen = state.phase === "victory" ? "victory" : "play";
       render();
       return;
     }
+    const mounted = root.querySelector<HTMLElement>("#mw-launch");
+    if (
+      mounted &&
+      mounted.dataset.launchEra === String(record.era) &&
+      mounted.dataset.launchId === String(launchInstance)
+    ) {
+      return;
+    }
+    stopLaunchPlayback();
     root.innerHTML = renderLaunchHtml(record, {
       skipReady: launchSkipReady,
       altitudeKm: launchSkipReady ? record.altitudeKm : launchAltitudeKm,
     });
+    const launchRoot = root.querySelector<HTMLElement>("#mw-launch");
+    if (launchRoot) launchRoot.dataset.launchId = String(launchInstance);
     bindMute();
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
     root.querySelector("#mw-launch-next")?.addEventListener(

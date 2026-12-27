@@ -1787,6 +1787,26 @@ test.describe("Motor Works assembly intro #398", () => {
     await expect(page.locator(".mw-launch-svg")).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertTouchTarget(page, "#mw-launch-next");
+    const readAltitude = async () => {
+      const text = await page.locator("#mw-launch-alt").innerText();
+      const match = text.match(/Altitude (\d+) km/);
+      expect(match, `altitude readout parses: ${text}`).not.toBeNull();
+      return Number.parseInt(match![1]!, 10);
+    };
+    const samples: number[] = [];
+    for (const waitMs of [400, 600, 800, 600]) {
+      await page.waitForTimeout(waitMs);
+      samples.push(await readAltitude());
+    }
+    for (let i = 1; i < samples.length; i++) {
+      expect(
+        samples[i]!,
+        `altitude climbs monotonically (${samples.join(" → ")})`,
+      ).toBeGreaterThanOrEqual(samples[i - 1]!);
+    }
+    expect(samples[samples.length - 1]!, "altitude keeps climbing past 1600ms").toBeGreaterThan(
+      samples[0]!,
+    );
     const altBefore = await page.locator("#mw-launch-alt").innerText();
     await dismissLaunch(page);
     expect(altBefore).toMatch(/Altitude \d+ km/);
