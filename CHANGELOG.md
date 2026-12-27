@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Play / UX
+- **Motor Works UI overhaul (#409):** iPad and desktop landscape use a two-column play surface so the motor, gauges, Moves Left, action cards, and Hot-Fire stay on screen together. Portrait no longer clips the cutaway hint. Scattered `?` chips are replaced by one `? Help` button, and next-engine targets live on the four gauges.
+
 ## [1.5.1] — 2026-10-15
 
 Bug-fix App Store patch. **https://beta.heliopoly.live/** tracks GitHub `main`. Do not stage heliopoly.live from this release.
