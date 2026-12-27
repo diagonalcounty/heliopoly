@@ -139,7 +139,8 @@ const LOCKED: Record<
   assert(rud.reliability === 0, "required removal sets Reliability 0");
   assert(restoreSpotlightOn(rud), "RUD turns the restore spotlight on");
   assert(
-    RESTORE_BANNER_COPY === "The engine blew up. Tap Restore Part to put it back.",
+    RESTORE_BANNER_COPY ===
+      "Kaboom! That was a real rocket test. Tap Restore Part and try again.",
     "restore banner copy is locked",
   );
   assert(

@@ -1005,7 +1005,7 @@
 #motor-works-root .mw-card strong {
   font-size: 0.8rem;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
   max-width: 100%;
 }
 
@@ -1162,6 +1162,10 @@
 #motor-works-root.is-rud .mw-moves-bar,
 #motor-works-root.is-rud .mw-cards {
   display: none;
+}
+
+#motor-works-root.is-rud .mw-status-row {
+  justify-content: flex-end;
 }
 
 #motor-works-root.is-rud .mw-cta.is-restore {
@@ -1605,7 +1609,7 @@
   }
 
   #motor-works-root .mw-card strong {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
   }
 
   #motor-works-root .mw-card span {
@@ -1646,6 +1650,281 @@
   #motor-works-root .mw-factory {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Fun Pass A (#415): patent-art move payoffs, scrap bin, Kaboom Log. */
+
+#motor-works-root .mw-kaboom-log {
+  flex: 0 0 auto;
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border: 1px solid #2a3555;
+  background: #10182c;
+  color: #ffc857;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  align-self: flex-end;
+}
+
+#motor-works-root .mw-scrap {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 5;
+  min-width: 72px;
+  padding: 4px 8px 5px;
+  border: 1px solid #6a738c;
+  background:
+    linear-gradient(180deg, #1a2236 0%, #0c1220 100%);
+  color: #c5d0ea;
+  pointer-events: none;
+}
+
+#motor-works-root .mw-scrap span {
+  display: block;
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa8c7;
+}
+
+#motor-works-root .mw-scrap b {
+  display: block;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  color: #e8eefc;
+}
+
+#motor-works-root .mw-scrap.has-scrap {
+  border-color: #c9a227;
+  box-shadow: inset 0 0 0 1px rgba(201, 162, 39, 0.45);
+}
+
+#motor-works-root .mw-payoff {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-payoff-yank {
+  overflow: visible;
+}
+
+#motor-works-root .mw-plate {
+  overflow: visible;
+}
+
+#motor-works-root .mw-payoff svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#motor-works-root .mw-payoff-crew-figure {
+  animation: mw-crew-roll 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-payoff-crate {
+  animation: mw-crate-roll 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-payoff-caliper {
+  transform-origin: 50px 48px;
+  animation: mw-caliper 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-payoff-shears {
+  animation: mw-snip 900ms ease-in-out forwards;
+}
+
+#motor-works-root .mw-payoff-extra {
+  animation: mw-extra-cut 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-yank-part {
+  position: absolute;
+  z-index: 6;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid #ffc857;
+  background: #c9a227;
+  color: #1a1404;
+  font-size: 0.78rem;
+  font-weight: 800;
+  animation: mw-yank-fling 900ms cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+
+#motor-works-root .mw-lighter {
+  position: absolute;
+  right: 10px;
+  bottom: 52px;
+  left: auto;
+  top: auto;
+  z-index: 6;
+  margin: 0;
+  padding: 4px 10px;
+  transform: none;
+  border: 1px solid #ffc857;
+  background: rgba(7, 11, 22, 0.88);
+  color: #ffc857;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  animation: mw-lighter 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-payoff-unjam .mw-jam-block {
+  position: absolute;
+  left: 46%;
+  top: 28%;
+  width: 18px;
+  height: 18px;
+  background: #ff6b7a;
+  border: 1px solid #ffd0d6;
+  animation: mw-jam-out 900ms ease-in forwards;
+}
+
+#motor-works-root .mw-unjam-tool {
+  position: absolute;
+  left: 8%;
+  top: 30%;
+  width: 42%;
+  height: 28%;
+  animation: mw-unjam-tool 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-payoff-throttle i {
+  position: absolute;
+  left: -20%;
+  height: 2px;
+  width: 28%;
+  background: linear-gradient(90deg, transparent, #6ec8ff, #ffe7a8);
+  animation: mw-streak 900ms linear forwards;
+}
+
+#motor-works-root .mw-payoff-throttle i:nth-child(1) { top: 22%; animation-delay: 0ms; }
+#motor-works-root .mw-payoff-throttle i:nth-child(2) { top: 42%; animation-delay: 80ms; }
+#motor-works-root .mw-payoff-throttle i:nth-child(3) { top: 62%; animation-delay: 140ms; }
+#motor-works-root .mw-payoff-throttle i:nth-child(4) { top: 80%; animation-delay: 40ms; }
+
+#motor-works-root .mw-robot-arm-a {
+  animation: mw-arm-a 900ms ease-out forwards;
+}
+
+#motor-works-root .mw-robot-arm-b {
+  animation: mw-arm-b 900ms ease-out forwards;
+}
+
+#motor-works-root.is-reduced-motion .mw-payoff *,
+#motor-works-root.is-paused .mw-payoff *,
+#motor-works-root.is-reduced-motion .mw-lighter,
+#motor-works-root.is-paused .mw-lighter,
+#motor-works-root.is-reduced-motion .mw-yank-part,
+#motor-works-root.is-paused .mw-yank-part {
+  animation: none !important;
+}
+
+#motor-works-root.is-payoff:not(.is-reduced-motion) .mw-delta-pop {
+  opacity: 0.45;
+}
+
+#motor-works-root.is-reduced-motion .mw-delta-pop {
+  opacity: 1;
+}
+
+#motor-works-root .mw-payoff-cue {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border: 1px solid #ffc857;
+  background: rgba(7, 11, 22, 0.92);
+  color: #ffc857;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+@keyframes mw-crew-roll {
+  0% { transform: translateX(-8%); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(28%); opacity: 1; }
+}
+
+@keyframes mw-crate-roll {
+  0% { transform: translateX(0); }
+  100% { transform: translate(34%, -8%); }
+}
+
+@keyframes mw-caliper {
+  0% { transform: scale(0.4); opacity: 0; }
+  35% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 0.85; }
+}
+
+@keyframes mw-snip {
+  0% { transform: translate(-8%, 0) rotate(-18deg); }
+  45% { transform: translate(0, 0) rotate(8deg); }
+  100% { transform: translate(10%, -4%) rotate(-6deg); }
+}
+
+@keyframes mw-extra-cut {
+  0% { opacity: 1; stroke-dashoffset: 0; }
+  55% { opacity: 1; }
+  100% { opacity: 0; stroke-dashoffset: 24; }
+}
+
+@keyframes mw-yank-fling {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  28% { transform: translate(-50%, calc(-50% - 26px)) scale(1.14); opacity: 1; }
+  100% {
+    transform: translate(calc(-50% + var(--dx, 80px)), calc(-50% + var(--dy, 90px))) scale(0.42);
+    opacity: 0.2;
+  }
+}
+
+@keyframes mw-lighter {
+  0% { opacity: 0; transform: translateY(8px); }
+  25% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes mw-jam-out {
+  0% { transform: translateX(0) rotate(0); opacity: 1; }
+  100% { transform: translateX(42px) rotate(18deg); opacity: 0; }
+}
+
+@keyframes mw-unjam-tool {
+  0% { transform: translateX(-12%); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(18%); opacity: 1; }
+}
+
+@keyframes mw-streak {
+  0% { transform: translateX(0); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(420%); opacity: 0; }
+}
+
+@keyframes mw-arm-a {
+  0% { transform: translate(-18%, -20%); opacity: 0; }
+  40% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(6%, 8%); opacity: 1; }
+}
+
+@keyframes mw-arm-b {
+  0% { transform: translate(18%, -20%); opacity: 0; }
+  40% { transform: translate(0, 0); opacity: 1; }
+  100% { transform: translate(-6%, 8%); opacity: 1; }
 }
 
 /* #409 — two-column landscape, clean portrait, decluttered HUD */
