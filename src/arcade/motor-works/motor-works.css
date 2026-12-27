@@ -1587,11 +1587,11 @@
   }
 
   #motor-works-root .mw-stand {
-    min-height: 200px;
+    min-height: 340px;
   }
 
   #motor-works-root .mw-cutaway {
-    min-height: 180px;
+    min-height: 320px;
   }
 
   #motor-works-root .mw-cards {
@@ -2031,5 +2031,45 @@
 @media (orientation: landscape) and (min-width: 900px) and (max-height: 800px) {
   #motor-works-root .mw-gauges .mw-gauge span small {
     display: none;
+  }
+}
+
+/* Stacked portrait / phone: explicit stage size so 44px part pins never overlap. */
+@media (max-width: 899px), (orientation: portrait) {
+  #motor-works-root .mw-play .mw-stand {
+    min-height: 356px;
+  }
+
+  #motor-works-root .mw-play .mw-cutaway {
+    height: 336px;
+    width: min(100%, calc(336px * 864 / 1152));
+    min-height: 300px;
+    max-width: 100%;
+    max-height: none;
+  }
+}
+
+@media (max-width: 420px) {
+  #motor-works-root .mw-play .mw-stand {
+    min-height: 340px;
+  }
+
+  #motor-works-root .mw-play .mw-cutaway {
+    height: 320px;
+    width: min(100%, calc(320px * 864 / 1152));
+    min-height: 260px;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 900px) {
+  #motor-works-root .mw-play .mw-stand {
+    min-height: 0;
+  }
+
+  #motor-works-root .mw-play .mw-cutaway {
+    min-height: 0;
+    height: 100%;
+    width: auto;
+    max-width: 100%;
   }
 }

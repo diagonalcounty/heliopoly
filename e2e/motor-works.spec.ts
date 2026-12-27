@@ -829,6 +829,36 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     expect(min, `${label}: top-bar chips stay tappable`).toBeGreaterThanOrEqual(44);
   }
 
+  async function assertPortraitCutawayAndPins(page: Page, label: string, minHeight: number): Promise<void> {
+    const cutaway = await page.locator(".mw-cutaway").boundingBox();
+    expect(cutaway, `${label}: cutaway has a box`).not.toBeNull();
+    expect(cutaway!.height, `${label}: portrait cutaway stays tall enough for part pins`).toBeGreaterThanOrEqual(
+      minHeight,
+    );
+
+    const pins = page.locator(".mw-node");
+    const count = await pins.count();
+    expect(count, `${label}: nine part pins`).toBe(9);
+    const boxes: Array<{ id: string; box: { x: number; y: number; width: number; height: number } }> = [];
+    for (let i = 0; i < count; i++) {
+      const pin = pins.nth(i);
+      const box = await pin.boundingBox();
+      const id = (await pin.getAttribute("data-part")) ?? String(i);
+      expect(box, `${label}: part ${id} has a box`).not.toBeNull();
+      expect(box!.width, `${label}: part ${id} width`).toBeGreaterThanOrEqual(44);
+      expect(box!.height, `${label}: part ${id} height`).toBeGreaterThanOrEqual(44);
+      boxes.push({ id, box: box! });
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        expect(
+          boxesOverlap(boxes[i]!.box, boxes[j]!.box),
+          `${label}: part pins ${boxes[i]!.id} and ${boxes[j]!.id} overlap`,
+        ).toBe(false);
+      }
+    }
+  }
+
   async function assertPlateFillsCutaway(page: Page, label: string): Promise<void> {
     const cutaway = await page.locator(".mw-cutaway").boundingBox();
     const plate = await page.locator(".mw-plate").boundingBox();
@@ -845,6 +875,7 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
   for (const vp of [
     { name: "ipad-landscape", width: 1024, height: 768 },
     { name: "ipad-portrait", width: 768, height: 1024 },
+    { name: "ipad-portrait-qc", width: 820, height: 1180 },
     { name: "phone", width: 390, height: 844 },
   ] as const) {
     test(`#409 layout stays readable at ${vp.name} ${vp.width}x${vp.height}`, async ({
@@ -869,6 +900,13 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await assertHintFullyVisible(page, vp.name);
       await assertTopBarChipHeights(page, vp.name);
       await assertPlateFillsCutaway(page, vp.name);
+      if (vp.height > vp.width) {
+        await assertPortraitCutawayAndPins(
+          page,
+          vp.name,
+          vp.width <= 420 ? 260 : 300,
+        );
+      }
       await assertNoHorizontalOverflow(page);
 
       const moves = await page.locator("#mw-moves").boundingBox();
@@ -1068,10 +1106,11 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await chooseSpeed(page, "standard");
     await page.locator("#mw-start").click();
 
-    await page.locator(".mw-cutaway").scrollIntoViewIfNeeded();
-    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    const scrolled = await scrollPlayToCutaway(page);
+    expect(scrolled, "phone play view can scroll to the cutaway").toBeGreaterThan(0);
 
     await inspectPart(page, 11);
+    expect(await playScrollTop(page), "opening the popover keeps play scroll").toBeGreaterThan(0);
     await expect(page.locator(".mw-cutaway")).toBeInViewport();
     await expect(page.locator('[data-part="11"]')).toBeInViewport();
     const cutaway = await page.locator(".mw-cutaway").boundingBox();
