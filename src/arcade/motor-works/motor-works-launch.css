@@ -1,0 +1,218 @@
+/* Motor Works launch payoff and Mission Wall (#416). Isolated from play HUD. */
+
+#motor-works-root .mw-launch,
+#motor-works-root .mw-mission-wall {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+#motor-works-root .mw-launch-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0;
+  border: 1px solid #2a3555;
+  background: #050814;
+}
+
+#motor-works-root .mw-launch-svg {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  max-height: min(52dvh, 420px);
+}
+
+#motor-works-root .mw-launch-flight {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+#motor-works-root .mw-launch.is-flying .mw-launch-flight {
+  animation: mw-launch-climb 2400ms ease-out forwards;
+}
+
+#motor-works-root .mw-launch.is-flying .mw-launch-plume,
+#motor-works-root .mw-launch.is-flying .mw-launch-plume-core {
+  animation: mw-launch-plume 180ms linear infinite alternate;
+}
+
+#motor-works-root .mw-launch[data-launch-era="2"].is-flying .mw-launch-booster {
+  animation: mw-launch-land 2400ms ease-in forwards;
+}
+
+#motor-works-root .mw-launch.is-settled .mw-launch-flight {
+  transform: translateY(calc(-28px - (var(--mw-reach, 0.4) * 22px)));
+}
+
+#motor-works-root .mw-launch-readout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+#motor-works-root .mw-launch-alt {
+  margin: 0;
+  font-size: clamp(1.2rem, 3vw, 1.7rem);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffe7a8;
+}
+
+#motor-works-root .mw-launch-reach,
+#motor-works-root .mw-launch-lead,
+#motor-works-root .mw-launch-copy {
+  margin: 0;
+  color: #c5d0ea;
+  font-size: 0.92rem;
+}
+
+#motor-works-root .mw-launch-medal {
+  margin: 4px 0 0;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#motor-works-root .mw-launch-medal.is-gold,
+#motor-works-root .mw-wall-medal.is-gold strong {
+  color: #ffc857;
+}
+
+#motor-works-root .mw-launch-medal.is-silver,
+#motor-works-root .mw-wall-medal.is-silver strong {
+  color: #d5def2;
+}
+
+#motor-works-root .mw-launch-medal.is-bronze,
+#motor-works-root .mw-wall-medal.is-bronze strong {
+  color: #d0894a;
+}
+
+#motor-works-root .mw-launch .mw-primary {
+  width: 100%;
+  min-height: 44px;
+}
+
+#motor-works-root .mw-mission-wall {
+  display: flex;
+  flex-direction: column;
+}
+
+#motor-works-root .mw-wall-card {
+  width: min(100%, 560px);
+  margin: 8px auto 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#motor-works-root .mw-wall-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 560px);
+  margin: 8px auto 0;
+}
+
+#motor-works-root .mw-wall-medals {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+#motor-works-root .mw-wall-medal {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  padding: 6px 10px;
+  border: 1px solid #2a3555;
+  background: #0b1324;
+}
+
+#motor-works-root .mw-wall-medal span {
+  color: #9aa8c7;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+#motor-works-root .mw-wall-medal em {
+  grid-column: 1 / -1;
+  font-style: normal;
+  color: #c5d0ea;
+  font-size: 0.8rem;
+}
+
+#motor-works-root .mw-mission-wall .mw-primary,
+#motor-works-root .mw-mission-wall .mw-secondary {
+  width: 100%;
+  min-height: 44px;
+}
+
+@keyframes mw-launch-climb {
+  0% {
+    transform: translateY(0);
+  }
+  100% {
+    transform: translateY(calc(-28px - (var(--mw-reach, 0.4) * 22px)));
+  }
+}
+
+@keyframes mw-launch-plume {
+  from {
+    transform: scaleY(0.86);
+    opacity: 0.75;
+  }
+  to {
+    transform: scaleY(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes mw-launch-land {
+  0%,
+  38% {
+    transform: translateY(-36px);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(12px);
+    opacity: 1;
+  }
+}
+
+@media (min-width: 900px) {
+  #motor-works-root .mw-wall-medals {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #motor-works-root .mw-launch.is-flying .mw-launch-flight,
+  #motor-works-root .mw-launch.is-flying .mw-launch-plume,
+  #motor-works-root .mw-launch.is-flying .mw-launch-plume-core,
+  #motor-works-root .mw-launch[data-launch-era="2"].is-flying .mw-launch-booster {
+    animation: none;
+  }
+
+  #motor-works-root .mw-launch .mw-launch-flight {
+    transform: translateY(calc(-28px - (var(--mw-reach, 0.4) * 22px)));
+  }
+}
+
+#motor-works-root.is-reduced-motion .mw-launch .mw-launch-flight,
+#motor-works-root.is-paused .mw-launch .mw-launch-flight {
+  animation: none;
+  transform: translateY(calc(-28px - (var(--mw-reach, 0.4) * 22px)));
+}

@@ -5,6 +5,7 @@
 import "./motor-works.css";
 import "./motor-works-fx.css";
 import "./assembly.css";
+import "./motor-works-launch.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
 import {
   installMotorAudioUnlock,
@@ -96,6 +97,16 @@ import {
 } from "./payoff";
 import { timelineRace } from "./race";
 import {
+  missionWallStats,
+  nextLaunchLabel,
+  recordEngineLaunch,
+  renderLaunchHtml,
+  renderMissionWallHtml,
+  startLaunchPlayback,
+  type EngineLaunchRecord,
+  type LaunchPlaybackHandle,
+} from "./launch";
+import {
   canChooseEventOption,
   decisionEvent,
   eventCostsWaived,
@@ -111,7 +122,6 @@ import {
   createInitialState,
   deletePart,
   eraBenchmark,
-  fiveStepGrade,
   formatQuarter,
   hotFire,
   playCard,
@@ -265,7 +275,7 @@ export function openMotorWorks(opts: MountOpts): void {
   const { signal } = abort;
   let speed: GameSpeed = DEFAULT_UI_SPEED;
   let state = createInitialState(speed);
-  let screen: "start" | "assembly" | "play" | "victory" = "start";
+  let screen: "start" | "assembly" | "play" | "launch" | "victory" = "start";
   let assembly: AssemblyState = createAssembly();
   let assemblyReturn: "start" | "play" = "play";
   let assemblyStatus = ASSEMBLY_HINT;
@@ -296,6 +306,13 @@ export function openMotorWorks(opts: MountOpts): void {
   let helpOpen: HelpId | null = null;
   let howtoOpen = false;
   let guideDismissed = isGuideDismissed();
+  let kaboomsThisEra = 0;
+  let launchRecords: EngineLaunchRecord[] = [];
+  let activeLaunch: EngineLaunchRecord | null = null;
+  let launchSkipReady = false;
+  let launchPlayback: LaunchPlaybackHandle | null = null;
+  let launchAltitudeKm = 0;
+  let launchInstance = 0;
   const startQuarterStatus = (forSpeed: GameSpeed) => {
     const n = speedParams(forSpeed).apPerQuarter;
     const moves = n === 1 ? "1 Move" : `${n} Moves`;
@@ -503,12 +520,18 @@ export function openMotorWorks(opts: MountOpts): void {
     clearAssemblyDragGhost();
   };
 
+  const stopLaunchPlayback = () => {
+    launchPlayback?.stop();
+    launchPlayback = null;
+  };
+
   const close = () => {
     if (!active) return;
     abort.abort();
     clearPlumeTimer();
     clearGaugePops();
     stopRudBoom();
+    stopLaunchPlayback();
     stopPayoff();
     clearHotFireCallouts();
     rudCause = null;
@@ -643,6 +666,7 @@ export function openMotorWorks(opts: MountOpts): void {
     );
     if (screen === "start") renderStart();
     else if (screen === "assembly") renderAssembly();
+    else if (screen === "launch") renderLaunch();
     else if (screen === "victory") renderVictory();
     else renderPlay();
 
@@ -669,6 +693,13 @@ export function openMotorWorks(opts: MountOpts): void {
     guideDismissed = isGuideDismissed();
     kaboomCount = 0;
     scrapCount = 0;
+    kaboomsThisEra = 0;
+    launchRecords = [];
+    activeLaunch = null;
+    launchSkipReady = false;
+    launchAltitudeKm = 0;
+    launchInstance = 0;
+    stopLaunchPlayback();
     clearGaugePops();
     stopRudBoom();
     stopPayoff();
@@ -1342,28 +1373,40 @@ export function openMotorWorks(opts: MountOpts): void {
           rudCause = rudCauseFromHotFire();
           closePopover();
           kaboomCount += 1;
+          kaboomsThisEra += 1;
           status = hotFireKaboomStatus();
         } else {
           playMotorCue("hotFire");
           motorHaptic("hotFire");
-          queueHotFireCallouts(before, next);
           if (qualified) {
             playMotorCue("qualify");
             motorHaptic("qualify");
-          }
-          if (next.phase === "victory") {
-            screen = "victory";
+            const qualifyQuarter =
+              next.qualificationQuarters[beforeEra] ?? beforeQuarter;
+            activeLaunch = recordEngineLaunch({
+              era: beforeEra,
+              qualificationQuarter: qualifyQuarter,
+              reliability: next.reliability,
+              kaboomsThisEra,
+            });
+            launchRecords = [...launchRecords, activeLaunch];
+            launchInstance += 1;
+            launchSkipReady = reducedMotion() || paused;
+            launchAltitudeKm = launchSkipReady ? activeLaunch.altitudeKm : 0;
+            screen = "launch";
             firing = false;
             awaitingDateCheck = false;
+            shownPlate = eraPlateSrc(beforeEra);
+            status = `${eraBenchmark(beforeEra).motor} qualified. ${nextLaunchLabel(beforeEra)}.`;
+            clearHotFireCallouts();
+            clearGaugePops();
+            clearPlumeTimer();
+            stopPayoff();
             render();
             return;
           }
-          if (qualified) {
-            shownPlate = eraPlateSrc(beforeEra);
-            status = `${eraBenchmark(beforeEra).motor} qualified. Next motor: ${eraBenchmark(next.era).motor}.`;
-          } else {
-            status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
-          }
+          queueHotFireCallouts(before, next);
+          status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
         }
         if (state.pendingEvent) {
           const pending = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
@@ -1470,6 +1513,7 @@ export function openMotorWorks(opts: MountOpts): void {
       startRudBoom();
       rudCause = rudCauseFromPart(part.name);
       kaboomCount += 1;
+      kaboomsThisEra += 1;
       status = requiredKaboomStatus(part.name);
     } else {
       playMotorCue("partDelete");
@@ -1578,37 +1622,81 @@ export function openMotorWorks(opts: MountOpts): void {
     });
   };
 
+  const renderLaunch = () => {
+    const record = activeLaunch;
+    if (!record) {
+      screen = state.phase === "victory" ? "victory" : "play";
+      render();
+      return;
+    }
+    const mounted = root.querySelector<HTMLElement>("#mw-launch");
+    if (
+      mounted &&
+      mounted.dataset.launchEra === String(record.era) &&
+      mounted.dataset.launchId === String(launchInstance)
+    ) {
+      return;
+    }
+    stopLaunchPlayback();
+    root.innerHTML = renderLaunchHtml(record, {
+      skipReady: launchSkipReady,
+      altitudeKm: launchSkipReady ? record.altitudeKm : launchAltitudeKm,
+    });
+    const launchRoot = root.querySelector<HTMLElement>("#mw-launch");
+    if (launchRoot) launchRoot.dataset.launchId = String(launchInstance);
+    bindMute();
+    root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
+    root.querySelector("#mw-launch-next")?.addEventListener(
+      "click",
+      () => {
+        if (!launchSkipReady) return;
+        unlockMotorAudio();
+        stopLaunchPlayback();
+        activeLaunch = null;
+        launchSkipReady = false;
+        launchAltitudeKm = 0;
+        kaboomsThisEra = 0;
+        if (state.phase === "victory") {
+          screen = "victory";
+        } else {
+          screen = "play";
+          shownPlate = eraPlateSrc(state.era);
+          status = `${record.motor} qualified. Next motor: ${eraBenchmark(state.era).motor}.`;
+        }
+        render();
+      },
+      { signal },
+    );
+    launchPlayback = startLaunchPlayback(root, record, {
+      reducedMotion: reducedMotion(),
+      paused,
+      onSkipReady: () => {
+        launchSkipReady = true;
+        launchAltitudeKm = record.altitudeKm;
+      },
+    });
+  };
+
   const renderVictory = () => {
     const q = state.qualificationQuarters[5] ?? state.quarterIndex;
     const delta = victoryDelta(state) ?? ERA5_BENCHMARK_QUARTER - q;
     writeFinishedRun(state);
     const best = readSpeedBest(state.speed);
     const bestLine = best
-      ? `Personal best on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}`
-      : `Personal best on ${SPEEDS[state.speed].label}: this run`;
-    root.innerHTML = `
-      <div class="mw-shell mw-victory">
-        <header class="mw-top">
-          <p class="mw-kicker">Raptor 3 qualified</p>
-          <button type="button" class="mw-exit" id="mw-exit">Exit</button>
-        </header>
-        <div class="mw-victory-card">
-          <p class="mw-fig-badge">FIG. 5 · RAPTOR 3</p>
-          <h1>You beat the stand</h1>
-          <p>SpaceX benchmark <strong>${formatQuarter(ERA5_BENCHMARK_QUARTER)}</strong></p>
-          <p>This run finished <strong>${formatQuarter(q)}</strong></p>
-          <p>SpaceX timeline <strong>${deltaLabel(delta)}</strong></p>
-          <p id="mw-victory-best">${bestLine}</p>
-          <p>Motors built <strong>${state.motorsBuilt}</strong></p>
-          <p>5-Step Flow grade <strong>${fiveStepGrade(state)}</strong></p>
-          <p class="mw-hint">Question, delete spare parts, simplify, accelerate, then automate. That is the 5-step flow.</p>
-          <button type="button" class="mw-primary" id="mw-restart">Restart</button>
-          <button type="button" class="mw-primary" id="mw-done">Back to Arcade</button>
-        </div>
-      </div>
-    `;
+      ? `Speed record on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}`
+      : `Speed record on ${SPEEDS[state.speed].label}: this run`;
+    const stats = missionWallStats(
+      launchRecords,
+      state.fiveStep.deleted,
+      kaboomCount,
+    );
+    root.innerHTML = renderMissionWallHtml({
+      stats,
+      speedRecordLine: bestLine,
+      finishLine: `This run finished ${formatQuarter(q)} · ${deltaLabel(delta)} versus SpaceX.`,
+    });
     root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
-    root.querySelector("#mw-restart")!.addEventListener("click", beginRun, { signal });
+    root.querySelector("#mw-fly-again")!.addEventListener("click", beginRun, { signal });
     root.querySelector("#mw-done")!.addEventListener("click", close, { signal });
   };
 
@@ -1633,6 +1721,7 @@ export function openMotorWorks(opts: MountOpts): void {
         clearPlumeTimer();
         clearGaugePops();
         stopRudBoom();
+        stopLaunchPlayback();
         stopPayoff();
         clearHotFireCallouts();
         pauseMotorAudio();
