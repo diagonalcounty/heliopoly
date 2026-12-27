@@ -64,11 +64,11 @@ const q0Start = {
 };
 
 assert(
-  guideCoach(q0Start)?.sentence === "Pick a move. You can make 3 this quarter.",
+  guideCoach(q0Start)?.sentence === "Pick a card. You get 3 Moves this quarter.",
   "fresh Quick quarter asks the player to pick a move with live remaining moves",
 );
 assert(
-  pickMovesSentence(2) === "Pick a move. You can make 2 this quarter.",
+  pickMovesSentence(2) === "Pick a card. You get 2 Moves this quarter.",
   "Standard remaining moves fill the pick sentence",
 );
 assert(
@@ -93,7 +93,7 @@ assert(
     movesLeft: 2,
     movesMadeThisQuarter: 1,
   })?.sentence === GUIDE_WATCH_SENTENCE,
-  "after the first successful move, coach asks the player to watch the gauges",
+  "after the first successful move, coach asks the player to look at the motor",
 );
 
 assert(
@@ -149,6 +149,18 @@ assert(
 assert(
   GUIDE_WATCH_SENTENCE.split(".").filter(Boolean).length === 2,
   "watch coach stays one short line",
+);
+assert(
+  !GUIDE_WATCH_SENTENCE.includes("Watch the numbers"),
+  "watch coach never says Watch the numbers",
+);
+assert(
+  !GUIDE_HOTFIRE_SENTENCE.includes("moves the date forward"),
+  "Hot-Fire coach never says moves the date forward",
+);
+assert(
+  !GUIDE_WATCH_SENTENCE.toLowerCase().includes("watch the"),
+  "watch coach never asks the player to watch numbers or gauges",
 );
 
 assert(changedGuideGauge({ thrust: 8, flow: 0, reliability: 0, build: 10 }) === "thrust", "crew hire highlights Thrust");
