@@ -1663,12 +1663,31 @@
 }
 
 #motor-works-root.is-reduced-motion .mw-payoff *,
-#motor-works-root.is-paused .mw-payoff * {
+#motor-works-root.is-paused .mw-payoff *,
+#motor-works-root.is-reduced-motion .mw-lighter,
+#motor-works-root.is-paused .mw-lighter,
+#motor-works-root.is-reduced-motion .mw-yank-part,
+#motor-works-root.is-paused .mw-yank-part {
   animation: none !important;
 }
 
-#motor-works-root.is-payoff .mw-delta-pop {
+#motor-works-root.is-payoff:not(.is-reduced-motion) .mw-delta-pop {
   opacity: 0.45;
+}
+
+#motor-works-root.is-reduced-motion .mw-delta-pop {
+  opacity: 1;
+}
+
+#motor-works-root .mw-payoff-cue {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border: 1px solid #ffc857;
+  background: rgba(7, 11, 22, 0.92);
+  color: #ffc857;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
 }
 
 @keyframes mw-crew-roll {

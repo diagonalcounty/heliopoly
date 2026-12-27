@@ -87,6 +87,7 @@ import {
   cardPayoffKind,
   hotFireKaboomStatus,
   kaboomLogLabel,
+  payoffCueLabel,
   payoffMarkup,
   payoffStage,
   requiredKaboomStatus,
@@ -286,6 +287,7 @@ export function openMotorWorks(opts: MountOpts): void {
   let payoff: PayoffKind | null = null;
   let payoffYank: { partId: PartId; x: number; y: number } | null = null;
   let payoffTimer: number | null = null;
+  let payoffCue: string | null = null;
   let kaboomCount = 0;
   let scrapCount = 0;
   let rudCause: RudCause | null = null;
@@ -354,6 +356,26 @@ export function openMotorWorks(opts: MountOpts): void {
     clearPayoffTimer();
     payoff = null;
     payoffYank = null;
+    payoffCue = null;
+  };
+
+  const cutawayIsOffscreen = () => {
+    const cutaway = root.querySelector<HTMLElement>(".mw-cutaway");
+    if (!cutaway) return false;
+    const box = cutaway.getBoundingClientRect();
+    const visible = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
+    return box.top < 0 || visible < box.height * 0.55 || box.bottom < 0;
+  };
+
+  const maybeShowPayoffCue = (kind: PayoffKind) => {
+    payoffCue = null;
+    if (payoffStage(kind) !== "cutaway") return;
+    const narrowPortrait =
+      window.innerWidth <= 899 ||
+      window.matchMedia("(orientation: portrait)").matches;
+    if (!narrowPortrait) return;
+    if (!cutawayIsOffscreen()) return;
+    payoffCue = payoffCueLabel(kind);
   };
 
   const startPayoff = (
@@ -363,12 +385,13 @@ export function openMotorWorks(opts: MountOpts): void {
     stopPayoff();
     payoff = kind;
     payoffYank = yank ?? null;
-    if (reducedMotion() || paused) return;
-    clearGaugePopTimer();
+    maybeShowPayoffCue(kind);
+    if (!reducedMotion() && !paused) clearGaugePopTimer();
     payoffTimer = window.setTimeout(() => {
       payoffTimer = null;
       payoff = null;
       payoffYank = null;
+      payoffCue = null;
       if (pendingGaugePops) {
         clearGaugePopTimer();
         gaugePopTimer = window.setTimeout(() => {
@@ -1166,6 +1189,11 @@ export function openMotorWorks(opts: MountOpts): void {
             <div class="mw-status-row">
               <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
             </div>
+            ${
+              payoffCue
+                ? `<p class="mw-payoff-cue" id="mw-payoff-cue" aria-live="polite">${payoffCue}</p>`
+                : ""
+            }
             <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
               ${CARD_IDS
                 .map((id) => {
@@ -1309,6 +1337,7 @@ export function openMotorWorks(opts: MountOpts): void {
         awaitingDateCheck = !guideDismissed && beforeQuarter <= 2;
         if (didRud) {
           playMotorCue("rud");
+          stopPayoff();
           startRudBoom();
           rudCause = rudCauseFromHotFire();
           closePopover();
@@ -1437,6 +1466,7 @@ export function openMotorWorks(opts: MountOpts): void {
     if (!part.optional) {
       playMotorCue("rud");
       motorHaptic("partDelete");
+      stopPayoff();
       startRudBoom();
       rudCause = rudCauseFromPart(part.name);
       kaboomCount += 1;

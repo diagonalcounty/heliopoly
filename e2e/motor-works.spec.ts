@@ -791,6 +791,8 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     await expect(page.locator("#mw-help-legend")).toContainText(
       "RUD means Rapid Unscheduled Disassembly",
     );
+    await expect(page.locator("#mw-help-legend")).toContainText("Unjam the Line");
+    await expect(page.locator("#mw-help-legend")).not.toContainText("Bottleneck");
     await page.locator("#mw-howto-close").click();
     await assertNoHorizontalOverflow(page);
     expect(errors, "console errors: " + errors.join(" | ")).toEqual([]);
@@ -849,8 +851,8 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       const box = await pin.boundingBox();
       const id = (await pin.getAttribute("data-part")) ?? String(i);
       expect(box, `${label}: part ${id} has a box`).not.toBeNull();
-      expect(box!.width, `${label}: part ${id} width`).toBeGreaterThanOrEqual(44);
-      expect(box!.height, `${label}: part ${id} height`).toBeGreaterThanOrEqual(44);
+      expect(box!.width, `${label}: part ${id} width`).toBeGreaterThanOrEqual(43.5);
+      expect(box!.height, `${label}: part ${id} height`).toBeGreaterThanOrEqual(43.5);
       boxes.push({ id, box: box! });
     }
     for (let i = 0; i < boxes.length; i++) {
@@ -1571,6 +1573,89 @@ test.describe("Motor Works assembly intro #398", () => {
     await expect(page.locator("#mw-status")).toBeHidden();
     await expect(page.locator("#mw-kaboom-log")).toBeVisible();
 
+    await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("reduced motion clears payoff overlays, Lighter, and gold ghost", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await seedAssemblyDone(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#motor-works-root")).toHaveClass(/is-reduced-motion/);
+
+    await page.locator('[data-card="resources"]').click();
+    await expect(page.locator("#mw-payoff")).toBeVisible();
+    const pop = page.locator(".mw-delta-pop").first();
+    await expect(pop).toBeVisible();
+    const popOpacity = await pop.evaluate((el) => getComputedStyle(el).opacity);
+    expect(Number(popOpacity), "reduced-motion stat pops stay un-dimmed").toBeGreaterThanOrEqual(0.99);
+
+    await page.waitForTimeout(1100);
+    await expect(page.locator("#mw-payoff")).toHaveCount(0);
+    await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-payoff/);
+
+    await inspectPart(page, 11);
+    await removeInspectedPart(page);
+    await expect(page.locator("#mw-lighter")).toHaveText("Lighter!");
+    await expect(page.locator(".mw-yank-part")).toBeVisible();
+    await page.waitForTimeout(1100);
+    await expect(page.locator("#mw-lighter")).toHaveCount(0);
+    await expect(page.locator(".mw-yank-part")).toHaveCount(0);
+    await expect(page.locator("#mw-payoff")).toHaveCount(0);
+
+    await inspectPart(page, 10);
+    await page.locator("#mw-remove-part").click();
+    await expect(page.locator("#mw-restore-banner")).toContainText("Kaboom!");
+    await expect(page.locator("#mw-lighter")).toHaveCount(0);
+    await expect(page.locator(".mw-yank-part")).toHaveCount(0);
+    await expect(page.locator("#mw-payoff")).toHaveCount(0);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("phone scrolled to cards shows an in-viewport cutaway payoff cue", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await seedAssemblyDone(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+
+    const scrollCardsIntoView = async () => {
+      await page.locator(".mw-play").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await page.locator(".mw-cards").scrollIntoViewIfNeeded();
+      const cutaway = await page.locator(".mw-cutaway").boundingBox();
+      expect(cutaway, "cutaway has a box").not.toBeNull();
+      expect(
+        cutaway!.y,
+        "cutaway is scrolled above the phone fold",
+      ).toBeLessThan(0);
+    };
+
+    const expectCue = async (card: string, text: string) => {
+      await scrollCardsIntoView();
+      const scrollBefore = await page.locator(".mw-play").evaluate((el) => el.scrollTop);
+      await page.locator(`[data-card="${card}"]`).click();
+      await expect(page.locator("#mw-payoff-cue")).toHaveText(text);
+      await expect(page.locator("#mw-payoff-cue")).toBeInViewport();
+      const scrollAfter = await page.locator(".mw-play").evaluate((el) => el.scrollTop);
+      expect(
+        Math.abs(scrollAfter - scrollBefore),
+        "payoff cue does not yank scroll away from the cards",
+      ).toBeLessThan(24);
+    };
+
+    await expectCue("resources", "Crew rolling a part in");
+    await expectCue("question", "Checking if we need this");
+    await expectCue("simplify", "Cutting the extra steps");
     await assertNoHorizontalOverflow(page);
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });

@@ -49,9 +49,9 @@ export const HELP_TOPICS: Record<HelpId, HelpTopic> = {
   },
   bottleneck: {
     id: "bottleneck",
-    name: "Bottleneck",
+    name: "Unjam the Line",
     sentence:
-      "A bottleneck is the slowest spot in the factory. Clearing it helps work move faster.",
+      "Unjam the Line clears the slowest spot in the factory so work can move faster.",
   },
   question: {
     id: "question",

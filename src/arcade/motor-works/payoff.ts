@@ -27,6 +27,25 @@ export function payoffStage(kind: PayoffKind): PayoffStage {
   return "cutaway";
 }
 
+export function payoffCueLabel(kind: PayoffKind): string {
+  switch (kind) {
+    case "resources":
+      return "Crew rolling a part in";
+    case "question":
+      return "Checking if we need this";
+    case "simplify":
+      return "Cutting the extra steps";
+    case "spareYank":
+      return LIGHTER_CALLOUT;
+    case "factory":
+      return "Unjamming the line";
+    case "accelerate":
+      return "Full throttle down the line";
+    case "automate":
+      return "Robots snapping in";
+  }
+}
+
 export function spareYankStatus(partName: string): string {
   return `${LIGHTER_CALLOUT} The ${partName} is in the scrap bin.`;
 }

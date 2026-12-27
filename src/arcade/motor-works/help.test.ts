@@ -41,8 +41,8 @@ assert(
 );
 assert(
   HELP_TOPICS.bottleneck.sentence ===
-    "A bottleneck is the slowest spot in the factory. Clearing it helps work move faster.",
-  "Bottleneck sentence is locked",
+    "Unjam the Line clears the slowest spot in the factory so work can move faster.",
+  "Unjam the Line sentence is locked",
 );
 assert(
   HELP_TOPICS.question.sentence ===

@@ -9,6 +9,7 @@ import {
   cardPayoffKind,
   hotFireKaboomStatus,
   kaboomLogLabel,
+  payoffCueLabel,
   payoffStage,
   requiredKaboomStatus,
   spareYankStatus,
@@ -40,6 +41,9 @@ assert(payoffStage("spareYank") === "cutaway", "spare yank plays on the cutaway"
 assert(payoffStage("factory") === "factory", "unjam payoff plays on the factory line");
 assert(payoffStage("accelerate") === "factory", "throttle payoff plays on the factory line");
 assert(payoffStage("automate") === "factory", "robot payoff plays on the factory line");
+assert(payoffCueLabel("resources") === "Crew rolling a part in", "crew cue names the cutaway action");
+assert(payoffCueLabel("question") === "Checking if we need this", "question cue names the cutaway action");
+assert(payoffCueLabel("simplify") === "Cutting the extra steps", "simplify cue names the cutaway action");
 
 assert(
   spareYankStatus("sensor bracket") === "Lighter! The sensor bracket is in the scrap bin.",
