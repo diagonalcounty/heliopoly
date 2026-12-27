@@ -17,7 +17,7 @@ export const REQUIRED_REMOVE_WARNING =
 export const RESTORE_BANNER_COPY =
   "Kaboom! That was a real rocket test. Tap Restore Part and try again.";
 
-export const RUD_BOOM_MS = 900;
+export { RUD_BOOM_MS } from "./fx";
 
 export const REMOVE_BLOCKED = {
   noMoves: "0 moves left — tap Hot-Fire",

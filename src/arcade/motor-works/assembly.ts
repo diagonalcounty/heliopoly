@@ -1,5 +1,5 @@
 /**
- * Rocket assembly orientation (#398).
+ * Rocket assembly orientation (#398 / #411).
  * Pure state, no DOM, no storage, no timers.
  * The player may place the 4 core parts in any order.
  */
@@ -49,7 +49,34 @@ export const ASSEMBLY_WRONG_SOCKET =
   "That part goes in the glowing outline with the same name.";
 
 export const ASSEMBLY_HINT =
-  "Tap a part, then tap the outline with the same name. Or drag the part onto that outline.";
+  "Drag a part onto the glowing outline with the same name. Or tap a part, then tap that outline.";
+
+export const ASSEMBLY_STAGE_HINT =
+  "Drag each part onto its glowing outline. Any order is fine.";
+
+const DROP_SHORT_NAME: Record<AssemblyPartId, string> = {
+  turbopump: "Turbopump",
+  injector: "Injector",
+  chamber: "Chamber",
+  nozzle: "Nozzle",
+};
+
+export function assemblyDropLabel(id: AssemblyPartId): string {
+  return `Drop ${DROP_SHORT_NAME[id]} Here`;
+}
+
+export interface AssemblyHintState {
+  readonly visible: boolean;
+}
+
+export function createAssemblyHint(): AssemblyHintState {
+  return { visible: true };
+}
+
+export function dismissAssemblyHint(state: AssemblyHintState): AssemblyHintState {
+  if (!state.visible) return state;
+  return { visible: false };
+}
 
 export interface AssemblyState {
   readonly selected: AssemblyPartId | null;

@@ -1,12 +1,17 @@
 /**
- * Rocket assembly orientation state (#398).
+ * Rocket assembly orientation state (#398 / #411).
  * Run: npx tsx src/arcade/motor-works/assembly.test.ts
  */
 import {
+  ASSEMBLY_HINT,
   ASSEMBLY_PART_IDS,
+  ASSEMBLY_STAGE_HINT,
   ASSEMBLY_SUMMARY,
   ASSEMBLY_WRONG_SOCKET,
+  assemblyDropLabel,
   createAssembly,
+  createAssemblyHint,
+  dismissAssemblyHint,
   flowLitThrough,
   isAssemblyComplete,
   placePart,
@@ -109,6 +114,62 @@ function assert(cond: unknown, msg: string): void {
   state = placePart(state, "turbopump", "turbopump");
   assert(flowLitThrough(state, "turbopump") === true, "the first placed step lights its own path");
   assert(flowLitThrough(state, "injector") === false, "the path stops at the first missing part");
+}
+
+{
+  assert(
+    assemblyDropLabel("turbopump") === "Drop Turbopump Here",
+    "turbopump drop label is player-facing",
+  );
+  assert(
+    assemblyDropLabel("injector") === "Drop Injector Here",
+    "injector drop label is player-facing",
+  );
+  assert(
+    assemblyDropLabel("chamber") === "Drop Chamber Here",
+    "chamber drop label is player-facing",
+  );
+  assert(
+    assemblyDropLabel("nozzle") === "Drop Nozzle Here",
+    "nozzle drop label is player-facing",
+  );
+  assert(
+    ASSEMBLY_HINT.startsWith("Drag a part"),
+    "status hint leads with drag",
+  );
+  assert(
+    ASSEMBLY_STAGE_HINT.includes("Drag each part"),
+    "stage hint tells the player to drag",
+  );
+}
+
+{
+  const hint = createAssemblyHint();
+  assert(hint.visible === true, "the first-load drag hint starts visible");
+  const dismissed = dismissAssemblyHint(hint);
+  assert(dismissed.visible === false, "touching a part dismisses the drag hint");
+  assert(
+    dismissAssemblyHint(dismissed) === dismissed,
+    "dismissing an already hidden hint is a no-op",
+  );
+}
+
+{
+  let tap = createAssembly();
+  for (const id of ASSEMBLY_PART_IDS) {
+    tap = selectPart(tap, id);
+    tap = placePart(tap, tap.selected!, id);
+  }
+  assert(isAssemblyComplete(tap) === true, "tap-to-place completes the intro");
+}
+
+{
+  let drag = createAssembly();
+  const order: AssemblyPartId[] = ["nozzle", "injector", "turbopump", "chamber"];
+  for (const id of order) {
+    drag = placePart(drag, id, id);
+  }
+  assert(isAssemblyComplete(drag) === true, "drag-and-drop completes the intro");
 }
 
 if (failed > 0) {
