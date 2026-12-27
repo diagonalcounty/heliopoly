@@ -1,8 +1,9 @@
 /**
- * Motor Works overlay (#391 / #392 / #393 / #397 / #398 / #399 / #401). Mounts a self-contained Arcade toy
+ * Motor Works overlay (#391 / #392 / #393 / #397 / #398 / #399 / #401 / #411). Mounts a self-contained Arcade toy
  * and tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
+import "./assembly.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
 import {
   installMotorAudioUnlock,
@@ -15,19 +16,22 @@ import {
 } from "./cues";
 import {
   ASSEMBLY_HINT,
-  ASSEMBLY_PARTS,
-  ASSEMBLY_SUMMARY,
   ASSEMBLY_WRONG_SOCKET,
   assemblyPart,
   createAssembly,
-  flowLitThrough,
+  createAssemblyHint,
+  dismissAssemblyHint,
   isAssemblyComplete,
-  isAssemblyPartId,
   placePart,
   selectPart,
-  type AssemblyPartId,
+  type AssemblyHintState,
   type AssemblyState,
 } from "./assembly";
+import {
+  assemblyScreenHtml,
+  bindAssemblyScreen,
+  clearAssemblyDragGhost,
+} from "./assembly-ui";
 import { cardBlockReason, cardIsUsable } from "./disabled";
 import { factoryStations } from "./factory";
 import {
@@ -210,14 +214,7 @@ export function openMotorWorks(opts: MountOpts): void {
   let assembly: AssemblyState = createAssembly();
   let assemblyReturn: "start" | "play" = "play";
   let assemblyStatus = ASSEMBLY_HINT;
-  let assemblyDrag: {
-    partId: AssemblyPartId;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
-  } | null = null;
-  let assemblyGhost: HTMLElement | null = null;
+  let assemblyHint: AssemblyHintState = createAssemblyHint();
   let paused = document.visibilityState === "hidden";
   let plumeTimer: number | null = null;
   let firing = false;
@@ -347,9 +344,7 @@ export function openMotorWorks(opts: MountOpts): void {
   };
 
   const clearAssemblyGhost = () => {
-    assemblyGhost?.remove();
-    assemblyGhost = null;
-    assemblyDrag = null;
+    clearAssemblyDragGhost();
   };
 
   const close = () => {
@@ -504,6 +499,7 @@ export function openMotorWorks(opts: MountOpts): void {
       assembly = createAssembly();
       assemblyReturn = "play";
       assemblyStatus = ASSEMBLY_HINT;
+      assemblyHint = createAssemblyHint();
       screen = "assembly";
     }
     render();
@@ -517,6 +513,7 @@ export function openMotorWorks(opts: MountOpts): void {
     assembly = createAssembly();
     assemblyReturn = screen === "play" ? "play" : "start";
     assemblyStatus = ASSEMBLY_HINT;
+    assemblyHint = createAssemblyHint();
     screen = "assembly";
     render();
   };
@@ -777,6 +774,7 @@ export function openMotorWorks(opts: MountOpts): void {
     const next = placePart(assembly, partId, socketId);
     if (next === assembly) return;
     assembly = next;
+    assemblyHint = dismissAssemblyHint(assemblyHint);
     if (assembly.rejected) {
       assemblyStatus = ASSEMBLY_WRONG_SOCKET;
     } else if (assembly.lastPlaced) {
@@ -786,202 +784,42 @@ export function openMotorWorks(opts: MountOpts): void {
     render();
   };
 
-  const assemblyBlueprintSvg = () => `
-    <svg class="mw-assembly-svg" viewBox="0 0 240 420" aria-hidden="true">
-      <defs>
-        <pattern id="mw-assembly-grid" width="16" height="16" patternUnits="userSpaceOnUse">
-          <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#1b3a5a" stroke-width="0.6" />
-        </pattern>
-      </defs>
-      <rect x="0" y="0" width="240" height="420" fill="#071526" />
-      <rect x="0" y="0" width="240" height="420" fill="url(#mw-assembly-grid)" />
-      <path d="M78 28 h84 v36 h18 v52 h-18 v28 h28 v78 h-28 v36 h22 l18 92 h-124 l18-92 h22 v-36 h-28 v-78 h28 v-28 h-18 v-52 h18 z"
-        fill="none" stroke="#6ec8ff" stroke-width="1.6" />
-      <circle cx="120" cy="52" r="16" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <path d="M104 118 h32 M108 128 h24" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <rect x="92" y="168" width="56" height="64" rx="4" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <path d="M96 268 h48 l14 78 h-76 z" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <text x="12" y="18" fill="#6ec8ff" font-size="9" letter-spacing="1.2">FIG. A · MOTOR CUTAWAY</text>
-    </svg>
-  `;
-
   const renderAssembly = () => {
-    const complete = isAssemblyComplete(assembly);
     const doneLabel = assemblyReturn === "start" ? "Back to Start" : "Start Turn 1";
-    root.innerHTML = `
-      <div class="mw-shell mw-assembly">
-        <header class="mw-top">
-          <p class="mw-kicker">Arcade · Motor Works</p>
-          <div class="mw-top-actions">
-            <button type="button" class="mw-skip" id="mw-assembly-skip">Skip</button>
-            <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
-            <button type="button" class="mw-exit" id="mw-exit">Exit</button>
-          </div>
-        </header>
-        <div class="mw-assembly-copy">
-          <h1>Put the motor together</h1>
-          <p class="mw-hint">Place the 4 parts on the glowing blueprint. Any order is fine.</p>
-        </div>
-        <div class="mw-assembly-stage">
-          <div class="mw-assembly-blueprint" id="mw-assembly-blueprint">
-            ${assemblyBlueprintSvg()}
-            <ol class="mw-flow" aria-hidden="true">
-              ${ASSEMBLY_PARTS.map((part, index) => {
-                const lit = flowLitThrough(assembly, part.id);
-                const nodeLit = assembly.placed[part.id];
-                return `<li class="mw-flow-step ${nodeLit ? "is-lit" : ""} ${lit ? "is-through" : ""}" data-flow="${part.id}">
-                  <span class="mw-flow-node"></span>
-                  ${index < ASSEMBLY_PARTS.length - 1 ? `<span class="mw-flow-line ${lit && assembly.placed[ASSEMBLY_PARTS[index + 1]!.id] ? "is-lit" : ""}"></span>` : ""}
-                </li>`;
-              }).join("")}
-            </ol>
-            ${ASSEMBLY_PARTS.map((part) => {
-              const placed = assembly.placed[part.id];
-              const waiting = !!assembly.selected && !placed;
-              return `<button type="button" class="mw-socket mw-socket-${part.id} ${placed ? "is-placed" : ""} ${waiting ? "is-target" : ""}"
-                data-socket="${part.id}"
-                aria-label="${placed ? `${part.name} placed` : `${part.name} outline`}"
-                ${placed ? "disabled" : ""}>
-                <span>${part.name}</span>
-              </button>`;
-            }).join("")}
-          </div>
-        </div>
-        <p class="mw-status" id="mw-assembly-status" aria-live="polite">${assemblyStatus}</p>
-        ${
-          complete
-            ? `<p class="mw-assembly-summary" id="mw-assembly-summary">${ASSEMBLY_SUMMARY}</p>`
-            : ""
-        }
-        <div class="mw-assembly-bin" aria-label="Parts bin">
-          ${ASSEMBLY_PARTS.filter((part) => !assembly.placed[part.id])
-            .map((part) => {
-              const selected = assembly.selected === part.id;
-              return `<button type="button" class="mw-assembly-part ${selected ? "is-selected" : ""}"
-                data-assembly-part="${part.id}"
-                aria-pressed="${selected}">
-                ${part.name}
-              </button>`;
-            })
-            .join("")}
-        </div>
-        ${
-          complete
-            ? `<button type="button" class="mw-primary" id="mw-assembly-done">${doneLabel}</button>`
-            : ""
-        }
-      </div>
-    `;
-
-    bindMute();
-    root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
-    root.querySelector("#mw-assembly-skip")!.addEventListener(
-      "click",
-      () => {
-        unlockMotorAudio();
-        leaveAssembly();
-      },
-      { signal },
-    );
-    root.querySelector("#mw-assembly-done")?.addEventListener(
-      "click",
-      () => {
-        unlockMotorAudio();
-        leaveAssembly();
-      },
-      { signal },
-    );
-    bindAssemblyInteractions();
-  };
-
-  const bindAssemblyInteractions = () => {
-    const moveGhost = (x: number, y: number) => {
-      if (!assemblyGhost) return;
-      assemblyGhost.style.left = `${x}px`;
-      assemblyGhost.style.top = `${y}px`;
-    };
-
-    const socketFromPoint = (x: number, y: number): string | null => {
-      const hit = document.elementFromPoint(x, y);
-      const socket = hit?.closest<HTMLElement>("[data-socket]");
-      return socket?.dataset.socket ?? null;
-    };
-
-    root.querySelectorAll<HTMLButtonElement>("[data-assembly-part]").forEach((btn) => {
-      btn.addEventListener(
-        "pointerdown",
-        (event) => {
-          const partId = btn.dataset.assemblyPart;
-          if (!partId || !isAssemblyPartId(partId) || assembly.placed[partId]) return;
-          unlockMotorAudio();
-          event.preventDefault();
-          btn.setPointerCapture(event.pointerId);
-          assemblyDrag = {
-            partId,
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            moved: false,
-          };
-        },
-        { signal },
-      );
-      btn.addEventListener(
-        "pointermove",
-        (event) => {
-          if (!assemblyDrag || assemblyDrag.pointerId !== event.pointerId) return;
-          const dx = event.clientX - assemblyDrag.startX;
-          const dy = event.clientY - assemblyDrag.startY;
-          if (!assemblyDrag.moved && dx * dx + dy * dy < 64) return;
-          assemblyDrag.moved = true;
-          if (!assemblyGhost) {
-            assemblyGhost = document.createElement("div");
-            assemblyGhost.className = "mw-assembly-ghost";
-            assemblyGhost.textContent = assemblyPart(assemblyDrag.partId).name;
-            root.appendChild(assemblyGhost);
-          }
-          moveGhost(event.clientX, event.clientY);
-        },
-        { signal },
-      );
-      const endDrag = (event: PointerEvent) => {
-        if (!assemblyDrag || assemblyDrag.pointerId !== event.pointerId) return;
-        const drag = assemblyDrag;
-        const wasMoved = drag.moved;
-        clearAssemblyGhost();
-        if (!wasMoved) {
-          unlockMotorAudio();
-          assembly = selectPart(assembly, drag.partId);
-          assemblyStatus = `Selected ${assemblyPart(drag.partId).name}. Tap the outline with the same name.`;
-          render();
-          return;
-        }
-        const socketId = socketFromPoint(event.clientX, event.clientY);
-        if (socketId) applyAssemblyPlace(drag.partId, socketId);
-        else render();
-      };
-      btn.addEventListener("pointerup", endDrag, { signal });
-      btn.addEventListener("pointercancel", endDrag, { signal });
-      btn.addEventListener(
-        "click",
-        (event) => {
-          event.preventDefault();
-        },
-        { signal },
-      );
+    root.innerHTML = assemblyScreenHtml({
+      assembly,
+      status: assemblyStatus,
+      doneLabel,
+      hintVisible: assemblyHint.visible,
     });
-
-    root.querySelectorAll<HTMLButtonElement>("[data-socket]").forEach((btn) => {
-      btn.addEventListener(
-        "click",
-        () => {
-          const socketId = btn.dataset.socket;
-          if (!socketId || !assembly.selected) return;
-          unlockMotorAudio();
-          applyAssemblyPlace(assembly.selected, socketId);
-        },
-        { signal },
-      );
+    bindMute();
+    bindAssemblyScreen({
+      root,
+      signal,
+      getAssembly: () => assembly,
+      getHintVisible: () => assemblyHint.visible,
+      unlockAudio: unlockMotorAudio,
+      onSkip: leaveAssembly,
+      onDone: leaveAssembly,
+      onExit: close,
+      onHintDismiss: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+      },
+      onHintExpire: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        render();
+      },
+      onSelect: (partId) => {
+        assembly = selectPart(assembly, partId);
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        assemblyStatus = `Selected ${assemblyPart(partId).name}. Tap the outline with the same name.`;
+        render();
+      },
+      onPlace: applyAssemblyPlace,
+      onDragCancel: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        render();
+      },
     });
   };
 
