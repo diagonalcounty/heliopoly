@@ -1268,6 +1268,9 @@ test.describe("Motor Works assembly intro #398", () => {
       await expect(page.locator(".mw-assembly")).toBeVisible();
       await expect(page.locator("[data-socket]")).toHaveCount(4);
       await expect(page.locator("[data-assembly-part]")).toHaveCount(4);
+      await expect(page.locator("#mw-assembly-drag-hint")).toBeVisible();
+      await expect(page.locator(".mw-socket-drop")).toHaveCount(4);
+      await expect(page.locator(".mw-assembly-part .mw-assembly-grip")).toHaveCount(4);
       await expect(page.locator("#mw-assembly-skip")).toBeVisible();
       await assertTouchTarget(page, "#mw-assembly-skip");
       for (const id of ["turbopump", "injector", "chamber", "nozzle"] as const) {
@@ -1447,6 +1450,54 @@ test.describe("Motor Works assembly intro #398", () => {
     await expect(page.locator("#mw-moves")).toHaveText("2 Moves Left");
     await expect(page.locator("#mw-status")).toContainText("Simplify");
     await assertNoHorizontalOverflow(page);
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("first-load drag hint dismisses on part interaction", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-assembly-drag-hint")).toBeVisible();
+    await expect(page.locator(".mw-socket-drop").first()).toHaveText("Drop Turbopump Here");
+    await page.locator('[data-assembly-part="turbopump"]').click();
+    await expect(page.locator("#mw-assembly-drag-hint")).toHaveCount(0);
+    await expect(page.locator('[data-assembly-part="turbopump"]')).toBeVisible();
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("tap placement alone completes the intro", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await placeByTap(page, "turbopump");
+    await expect(page.locator('[data-socket="turbopump"]')).toHaveClass(/is-snapped/);
+    await placeByTap(page, "injector");
+    await placeByTap(page, "chamber");
+    await placeByTap(page, "nozzle");
+    await expect(page.locator("#mw-assembly-summary")).toBeVisible();
+    await expect(page.locator("#mw-assembly-done")).toHaveText("Start Turn 1");
+    await page.locator("#mw-assembly-done").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("drag-and-drop alone completes the intro", async ({ page }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?arcade=motor-works");
+    await page.locator("#mw-start").click();
+    await expect(page.locator("#mw-assembly-drag-hint")).toBeVisible();
+    for (const id of ["injector", "nozzle", "turbopump", "chamber"] as const) {
+      await page.locator(`[data-assembly-part="${id}"]`).dragTo(page.locator(`[data-socket="${id}"]`));
+      await expect(page.locator(`[data-socket="${id}"]`)).toHaveClass(/is-placed/);
+    }
+    await expect(page.locator("#mw-assembly-drag-hint")).toHaveCount(0);
+    await expect(page.locator("#mw-assembly-summary")).toBeVisible();
+    await expect(page.locator("#mw-assembly-done")).toHaveText("Start Turn 1");
+    await page.locator("#mw-assembly-done").click();
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
 
