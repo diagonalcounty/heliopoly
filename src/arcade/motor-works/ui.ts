@@ -3,6 +3,7 @@
  * and tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
+import "./motor-works-fx.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
 import {
   installMotorAudioUnlock,
@@ -45,12 +46,25 @@ import { HELP_TOPICS, helpAriaLabel, isHelpId, type HelpId } from "./help";
 import { coachNudge } from "./nudge";
 import {
   RESTORE_BANNER_COPY,
-  RUD_BOOM_MS,
   canInspectRemove,
   partInspectCopy,
   removeBlockedReason,
   restoreSpotlightOn,
 } from "./inspect";
+import {
+  HOT_FIRE_FX_MS,
+  RUD_BOOM_MS,
+  hotFireCallouts,
+  hotFireCalloutsHtml,
+  hotFireFxHtml,
+  rudBoomHtml,
+  rudCauseFromHotFire,
+  rudCauseFromPart,
+  rudLingerHtml,
+  rudStageBannerHtml,
+  type HotFireCallout,
+  type RudCause,
+} from "./fx";
 import {
   changedGuideGauge,
   clearGuideDismissal,
@@ -232,6 +246,9 @@ export function openMotorWorks(opts: MountOpts): void {
   let popoverReason: string | null = null;
   let rudBoom = false;
   let rudBoomTimer: number | null = null;
+  let rudCause: RudCause | null = null;
+  let hotFireCalloutLines: HotFireCallout[] | null = null;
+  let hotFireCalloutTimer: number | null = null;
   let helpOpen: HelpId | null = null;
   let howtoOpen = false;
   let guideDismissed = isGuideDismissed();
@@ -282,6 +299,24 @@ export function openMotorWorks(opts: MountOpts): void {
   const stopRudBoom = () => {
     clearRudBoomTimer();
     rudBoom = false;
+  };
+
+  const clearHotFireCallouts = () => {
+    if (hotFireCalloutTimer != null) {
+      window.clearTimeout(hotFireCalloutTimer);
+      hotFireCalloutTimer = null;
+    }
+    hotFireCalloutLines = null;
+  };
+
+  const queueHotFireCallouts = (before: typeof state, after: typeof state) => {
+    clearHotFireCallouts();
+    hotFireCalloutLines = hotFireCallouts(before, after, gaugeDeltas(before, after));
+    hotFireCalloutTimer = window.setTimeout(() => {
+      hotFireCalloutTimer = null;
+      hotFireCalloutLines = null;
+      if (document.body.contains(root)) render();
+    }, reducedMotion() || paused ? GAUGE_POP_MS : HOT_FIRE_FX_MS);
   };
 
   const startRudBoom = () => {
@@ -358,6 +393,8 @@ export function openMotorWorks(opts: MountOpts): void {
     clearPlumeTimer();
     clearGaugePops();
     stopRudBoom();
+    clearHotFireCallouts();
+    rudCause = null;
     closePopover();
     clearAssemblyGhost();
     teardownMotorAudio();
@@ -420,7 +457,8 @@ export function openMotorWorks(opts: MountOpts): void {
     if (screen !== "play") return;
     const inspecting = inspectedPart != null;
     const rud = restoreSpotlightOn(state);
-    if (!inspecting && !rud) return;
+    const standFx = firing || hotFireCalloutLines != null;
+    if (!inspecting && !rud && !standFx) return;
     const play = playScroller();
     const cutaway = root.querySelector<HTMLElement>(".mw-cutaway");
     if (!play || !cutaway) return;
@@ -498,6 +536,8 @@ export function openMotorWorks(opts: MountOpts): void {
     guideDismissed = isGuideDismissed();
     clearGaugePops();
     stopRudBoom();
+    clearHotFireCallouts();
+    rudCause = null;
     closePopover();
     status = "Tap a card or a spare part. Hot-Fire ends the quarter.";
     if (!readAssemblyDone()) {
@@ -1096,8 +1136,9 @@ export function openMotorWorks(opts: MountOpts): void {
                 </button>`;
               }).join("")}
               <div class="mw-plume" aria-hidden="true"></div>
-              ${rudFxHtml()}
+              ${standPlateFxHtml()}
             </div>
+            ${standStageFxHtml()}
             ${
               restoreSpotlightOn(state) && reducedMotion()
                 ? `<p class="mw-rud-stamp" id="mw-rud-stamp">RUD</p>`
@@ -1182,6 +1223,8 @@ export function openMotorWorks(opts: MountOpts): void {
             queueGaugePops(before, next);
             state = next;
             noteSuccessfulMove(before, next);
+            playMotorCue("partDelete");
+            motorHaptic("partDelete");
             if (card === "automate" && wasted) {
               status = "Locked-In Waste: you automated a spare part that was still there.";
             } else if (card === "factory") {
@@ -1212,22 +1255,22 @@ export function openMotorWorks(opts: MountOpts): void {
       );
     });
     bindPartPopover();
+    root.querySelector("#mw-restore-stage")?.addEventListener(
+      "click",
+      () => {
+        unlockMotorAudio();
+        helpOpen = null;
+        if (state.rud) applyRestorePart();
+      },
+      { signal },
+    );
     root.querySelector("#mw-cta")!.addEventListener(
       "click",
       () => {
         unlockMotorAudio();
         helpOpen = null;
         if (state.rud) {
-          const before = state;
-          const next = restorePart(state);
-          if (next !== state) {
-            queueGaugePops(before, next);
-            state = next;
-            stopRudBoom();
-            closePopover();
-            status = "Part restored. Reliability is back up. You can Hot-Fire again.";
-          }
-          render();
+          applyRestorePart();
           return;
         }
         if (!canHotFire(state) || firing) return;
@@ -1249,11 +1292,13 @@ export function openMotorWorks(opts: MountOpts): void {
         if (didRud) {
           playMotorCue("rud");
           startRudBoom();
+          rudCause = rudCauseFromHotFire();
           closePopover();
           status = "RUD — Rapid Unscheduled Disassembly. The motor broke on the stand. Restore Part.";
         } else {
           playMotorCue("hotFire");
           motorHaptic("hotFire");
+          queueHotFireCallouts(before, next);
           if (qualified) {
             playMotorCue("qualify");
             motorHaptic("qualify");
@@ -1283,39 +1328,44 @@ export function openMotorWorks(opts: MountOpts): void {
             firing = false;
             plumeTimer = null;
             if (document.body.contains(root)) render();
-          }, reducedMotion() || paused ? 0 : 700);
+          }, reducedMotion() || paused ? 0 : HOT_FIRE_FX_MS);
         }
       },
       { signal },
     );
   };
 
-  const rudFxHtml = () => {
-    if (!rudBoom || reducedMotion() || paused) return "";
-    return `<div class="mw-rud-fx" id="mw-rud-fx" aria-hidden="true">
-      <div class="mw-rud-flash"></div>
-      <div class="mw-rud-shock"></div>
-      <svg class="mw-rud-sparks" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <g fill="none" stroke="#ffe7a8" stroke-width="0.7">
-          <path d="M50 48 L38 22"/>
-          <path d="M50 48 L64 18"/>
-          <path d="M50 48 L78 36"/>
-          <path d="M50 48 L82 58"/>
-          <path d="M50 48 L70 78"/>
-          <path d="M50 48 L28 74"/>
-          <path d="M50 48 L18 52"/>
-          <path d="M50 48 L22 30"/>
-        </g>
-        <g fill="#6ec8ff">
-          <circle cx="36" cy="28" r="1.1"/>
-          <circle cx="68" cy="24" r="0.9"/>
-          <circle cx="76" cy="50" r="1.2"/>
-          <circle cx="62" cy="72" r="1"/>
-          <circle cx="30" cy="66" r="0.8"/>
-          <circle cx="24" cy="40" r="1"/>
-        </g>
-      </svg>
-    </div>`;
+  const applyRestorePart = () => {
+    const before = state;
+    const next = restorePart(state);
+    if (next !== state) {
+      queueGaugePops(before, next);
+      state = next;
+      stopRudBoom();
+      rudCause = null;
+      closePopover();
+      status = "Part restored. Reliability is back up. You can Hot-Fire again.";
+    }
+    render();
+  };
+
+  const standPlateFxHtml = () => {
+    const bits: string[] = [];
+    if (restoreSpotlightOn(state) && screen === "play") {
+      bits.push(rudLingerHtml());
+      if (rudBoom && !reducedMotion() && !paused) bits.push(rudBoomHtml());
+    } else if (screen === "play") {
+      if (firing && !paused && !reducedMotion()) bits.push(hotFireFxHtml());
+      if (hotFireCalloutLines) bits.push(hotFireCalloutsHtml(hotFireCalloutLines));
+    }
+    return bits.join("");
+  };
+
+  const standStageFxHtml = () => {
+    if (restoreSpotlightOn(state) && screen === "play") {
+      return rudStageBannerHtml(rudCause, canRestorePart(state));
+    }
+    return "";
   };
 
   const partPopoverHtml = () => {
@@ -1369,6 +1419,7 @@ export function openMotorWorks(opts: MountOpts): void {
       playMotorCue("rud");
       motorHaptic("partDelete");
       startRudBoom();
+      rudCause = rudCauseFromPart(part.name);
       status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
     } else {
       playMotorCue("partDelete");
@@ -1529,6 +1580,7 @@ export function openMotorWorks(opts: MountOpts): void {
         clearPlumeTimer();
         clearGaugePops();
         stopRudBoom();
+        clearHotFireCallouts();
         pauseMotorAudio();
       } else {
         resumeMotorAudio();

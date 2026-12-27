@@ -913,13 +913,69 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
       await assertTouchTarget(page, "#mw-cta");
       await assertNoHorizontalOverflow(page);
 
+      await expect(page.locator("#mw-rud-linger")).toBeVisible();
+      await expect(page.locator("#mw-rud-stage-banner")).toContainText("The injector blew up");
+      await expect(page.locator("#mw-restore-stage")).toHaveText("Restore Part");
+      await assertTouchTarget(page, "#mw-restore-stage");
+      await expect(page.locator(".mw-rud-fireball-core")).toBeVisible();
+      await expect(page.locator(".mw-rud-debris").first()).toBeVisible();
+
       await page.locator("#mw-cta").click();
       await expect(page.locator("#mw-restore-banner")).toHaveCount(0);
+      await expect(page.locator("#mw-rud-linger")).toHaveCount(0);
+      await expect(page.locator("#mw-rud-stage-banner")).toHaveCount(0);
       await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
       await expect(page.locator('[data-part="10"] .mw-del')).toHaveCount(0);
       expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
     });
   }
+
+  test("RUD linger smoke stays on the broken motor until Restore Part", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await inspectPart(page, 14);
+    await page.locator("#mw-remove-part").click();
+    await expect(page.locator("#mw-rud-fx")).toBeVisible();
+    await expect(page.locator("#mw-rud-stage-banner")).toContainText(
+      "The combustion chamber blew up",
+    );
+    await expect(page.locator("#mw-rud-fx")).toHaveCount(0, { timeout: 4000 });
+    await expect(page.locator("#mw-rud-linger")).toBeVisible();
+    await expect(page.locator(".mw-rud-scorch")).toBeVisible();
+    await expect(page.locator(".mw-rud-smoke").first()).toBeVisible();
+    await expect(page.locator("#mw-rud-stage-banner")).toBeVisible();
+    await page.locator("#mw-restore-stage").click();
+    await expect(page.locator("#mw-rud-linger")).toHaveCount(0);
+    await expect(page.locator("#mw-cta")).toHaveText("Hot-Fire");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
+
+  test("Hot-Fire shows a test-stand plume and motor-side result callouts", async ({
+    page,
+  }) => {
+    const errors = await collectConsoleErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?arcade=motor-works");
+    await chooseSpeed(page, "standard");
+    await page.locator("#mw-start").click();
+    await page.locator("#mw-cta").click();
+    await expect(page.locator("#mw-hotfire-fx")).toBeVisible();
+    await expect(page.locator(".mw-hotfire-throat")).toBeVisible();
+    await expect(page.locator(".mw-hotfire-plume")).toBeVisible();
+    await expect(page.locator(".mw-hotfire-diamond").first()).toBeVisible();
+    await expect(page.locator("#mw-hotfire-callouts")).toContainText("Hot-Fire passed");
+    await expect(page.locator("#mw-hotfire-callouts")).toContainText("Budget");
+    await expect(page.locator(".mw-cutaway")).toBeInViewport();
+    await expect(page.locator("#mw-hotfire-fx")).toBeInViewport();
+    await expect(page.locator("#motor-works-root")).not.toHaveClass(/is-firing/);
+    await expect(page.locator(".mw-play-top")).toContainText("Q2 2002");
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+  });
 
   test("blocked Remove Part stays visible and leaves the motor unchanged", async ({
     page,
@@ -968,6 +1024,8 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
     expect(pulse === "none" || pulse === "").toBeTruthy();
     await expect(page.locator("#mw-restore-banner")).toBeVisible();
     await expect(page.locator("#mw-cta")).toHaveText("Restore Part");
+    await expect(page.locator("#mw-rud-linger")).toBeVisible();
+    await expect(page.locator("#mw-rud-stage-banner")).toBeVisible();
     expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
   });
 
