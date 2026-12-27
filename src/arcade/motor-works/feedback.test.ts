@@ -5,8 +5,11 @@
 import {
   engineGateLabel,
   gaugeDeltas,
+  gaugeFillPercent,
+  gaugeNeedLabel,
   hasGaugeDelta,
   movesLeftLabel,
+  movesLeftPillLabel,
   movesReadyLabel,
   nextEngineGoal,
   signedDeltaLabel,
@@ -96,10 +99,28 @@ function assert(cond: unknown, msg: string): void {
   assert(movesLeftLabel(1) === "1 Move left", "singular Move left");
   assert(movesLeftLabel(0) === "0 Moves left", "zero Moves left");
   assert(movesLeftLabel(3) === "3 Moves left", "Quick shows 3 Moves left");
+  assert(movesLeftPillLabel(3) === "3 Moves Left", "pill uses title-case Moves Left");
+  assert(movesLeftPillLabel(1) === "1 Move Left", "singular pill is 1 Move Left");
   assert(movesReadyLabel(2) === "2 Moves ready", "Standard Hot-Fire restores 2 Moves");
   assert(movesReadyLabel(3) === "3 Moves ready", "Quick Hot-Fire restores 3 Moves");
   assert(signedDeltaLabel(8, "Thrust") === "+8 Thrust", "positive pop uses +");
   assert(signedDeltaLabel(-8, "Reliability") === "−8 Reliability", "negative pop uses minus");
+}
+
+{
+  const start = nextEngineGoal(createInitialState());
+  assert(gaugeFillPercent(20, 30) === 67, "Thrust 20 / 30 fills about two-thirds");
+  assert(gaugeFillPercent(80, 50) === 100, "over-gate Reliability fills the bar");
+  assert(gaugeFillPercent(0, 100) === 0, "empty Build fills none of the bar");
+  assert(gaugeFillPercent(40, 0) === 100, "a zero need counts as full");
+  assert(
+    gaugeNeedLabel("Thrust", start.thrust) === "Thrust 20 / 30",
+    "unmet gauge need reads current / need",
+  );
+  assert(
+    gaugeNeedLabel("Reliability", start.reliability) === "Reliability Ready",
+    "met gauge need reads Ready",
+  );
 }
 
 if (failed > 0) {
