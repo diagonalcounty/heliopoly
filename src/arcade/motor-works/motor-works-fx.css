@@ -1,0 +1,431 @@
+/* Motor Works test-stand FX (#410). Isolated from HUD/layout so parallel PRs can merge. */
+
+#motor-works-root .mw-rud-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-rud-flash {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 48%, #fffef6 0%, #ffe7a8 16%, #ff9a3c 34%, transparent 64%);
+  animation: mw-rud-flash 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-fireball {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.2);
+  pointer-events: none;
+}
+
+#motor-works-root .mw-rud-fireball-core {
+  width: 18%;
+  height: 18%;
+  background: radial-gradient(circle, #fffef8 0%, #ffe08a 42%, #ff7a1a 78%, transparent 100%);
+  animation: mw-rud-fireball-core 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-fireball-mid {
+  width: 34%;
+  height: 34%;
+  background: radial-gradient(circle, rgba(255, 196, 92, 0.95) 0%, rgba(255, 106, 32, 0.7) 48%, transparent 74%);
+  animation: mw-rud-fireball-mid 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-fireball-outer {
+  width: 58%;
+  height: 58%;
+  background: radial-gradient(circle, rgba(255, 120, 40, 0.55) 0%, rgba(120, 28, 12, 0.28) 52%, transparent 76%);
+  animation: mw-rud-fireball-outer 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-shock {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 18%;
+  height: 18%;
+  border: 2px solid #ffe7a8;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: mw-rud-shock 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-shock-late {
+  border-color: #ff8a3c;
+  animation-delay: 140ms;
+}
+
+#motor-works-root .mw-rud-sparks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: mw-rud-sparks 1800ms ease-out forwards;
+}
+
+#motor-works-root .mw-rud-debris {
+  position: absolute;
+  width: var(--r, 2%);
+  height: var(--r, 2%);
+  margin: 0;
+  border-radius: 1px;
+  background: linear-gradient(135deg, #ffe7a8, #ff7a1a 55%, #6a2a12);
+  box-shadow: 0 0 8px rgba(255, 168, 64, 0.85);
+  transform: translate(-50%, -50%);
+  animation: mw-rud-debris 1800ms ease-out forwards;
+  animation-delay: var(--d, 0ms);
+}
+
+#motor-works-root.is-rud-boom .mw-cutaway {
+  animation: mw-rud-shake 1800ms ease-in-out;
+}
+
+#motor-works-root .mw-rud-linger {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-rud-scorch {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 58%;
+  height: 46%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, rgba(12, 6, 4, 0.82) 0%, rgba(62, 24, 10, 0.5) 48%, transparent 76%);
+}
+
+#motor-works-root .mw-rud-smoke {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  width: 28%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(196, 198, 206, 0.55) 0%, rgba(90, 94, 108, 0.28) 52%, transparent 74%);
+  filter: blur(1px);
+  animation: mw-rud-smoke 2.8s ease-in-out infinite;
+}
+
+#motor-works-root .mw-rud-smoke-a {
+  margin-left: -18%;
+}
+
+#motor-works-root .mw-rud-smoke-b {
+  width: 28%;
+  height: 34%;
+  margin-left: -8%;
+  animation-delay: 0.45s;
+  opacity: 0.85;
+}
+
+#motor-works-root .mw-rud-smoke-c {
+  width: 18%;
+  margin-left: 4%;
+  animation-delay: 0.9s;
+  opacity: 0.7;
+}
+
+#motor-works-root .mw-rud-stage-banner {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px solid #ff6b7a;
+  background: rgba(42, 12, 16, 0.94);
+  color: #ffd0d6;
+  pointer-events: auto;
+}
+
+#motor-works-root .mw-rud-stage-kicker {
+  margin: 0;
+  color: #ff6b7a;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+#motor-works-root .mw-rud-stage-copy {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+#motor-works-root .mw-restore-stage {
+  min-width: 44px;
+  min-height: 44px;
+  background: #ff6b7a;
+  color: #1a0608;
+  border-color: #ffd0d6;
+}
+
+#motor-works-root .mw-hotfire-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-hotfire-throat {
+  position: absolute;
+  left: 50%;
+  top: 72%;
+  width: 10%;
+  height: 8%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6c8 0%, #ffb347 46%, transparent 74%);
+  box-shadow: 0 0 18px rgba(255, 176, 64, 0.85);
+  animation: mw-hotfire-throat 1600ms ease-in-out;
+}
+
+#motor-works-root .mw-hotfire-plume {
+  position: absolute;
+  left: 50%;
+  top: 74%;
+  width: 16%;
+  height: 26%;
+  transform: translateX(-50%);
+  background: linear-gradient(#fff8dc 0%, #ffb347 28%, #ff6a20 62%, transparent 100%);
+  clip-path: polygon(38% 0, 62% 0, 88% 100%, 12% 100%);
+  opacity: 0.92;
+  animation: mw-hotfire-plume 1600ms ease-out;
+}
+
+#motor-works-root .mw-hotfire-diamond {
+  position: absolute;
+  left: 50%;
+  width: 7%;
+  height: 5%;
+  transform: translateX(-50%) rotate(45deg);
+  background: linear-gradient(135deg, #fffef6, #ffd27a);
+  opacity: 0.9;
+  animation: mw-hotfire-diamond 1600ms ease-in-out;
+}
+
+#motor-works-root .mw-hotfire-diamond-a {
+  top: 80%;
+}
+
+#motor-works-root .mw-hotfire-diamond-b {
+  top: 86%;
+  width: 5.5%;
+  animation-delay: 80ms;
+}
+
+#motor-works-root .mw-hotfire-diamond-c {
+  top: 91%;
+  width: 4%;
+  animation-delay: 140ms;
+}
+
+#motor-works-root .mw-hotfire-steam {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 28%;
+  height: 22%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(210, 220, 232, 0.42) 0%, transparent 70%);
+  animation: mw-hotfire-steam 1600ms ease-out;
+}
+
+#motor-works-root .mw-hotfire-steam-a {
+  margin-left: -22%;
+}
+
+#motor-works-root .mw-hotfire-steam-b {
+  margin-left: -6%;
+  animation-delay: 120ms;
+}
+
+#motor-works-root.is-firing .mw-cutaway {
+  animation: mw-hotfire-rumble 1600ms linear;
+}
+
+#motor-works-root .mw-hotfire-callouts {
+  position: absolute;
+  right: 4%;
+  top: 18%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+
+#motor-works-root .mw-hotfire-callout {
+  padding: 3px 8px;
+  border: 1px solid #6ec8ff;
+  background: rgba(7, 11, 22, 0.86);
+  color: #e8eefc;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  animation: mw-hotfire-callout 1600ms ease-out forwards;
+}
+
+#motor-works-root .mw-hotfire-callout.is-gain {
+  border-color: #7dffa3;
+  color: #d8ffe4;
+}
+
+#motor-works-root .mw-hotfire-callout.is-loss {
+  border-color: #ff6b7a;
+  color: #ffd0d6;
+}
+
+#motor-works-root .mw-hotfire-callout.is-pass {
+  border-color: #ffc857;
+  color: #ffe7a8;
+}
+
+#motor-works-root.is-reduced-motion .mw-rud-fx,
+#motor-works-root.is-paused .mw-rud-fx,
+#motor-works-root.is-reduced-motion .mw-hotfire-fx,
+#motor-works-root.is-paused .mw-hotfire-fx {
+  display: none;
+}
+
+#motor-works-root.is-reduced-motion .mw-rud-smoke,
+#motor-works-root.is-paused .mw-rud-smoke,
+#motor-works-root.is-reduced-motion .mw-cutaway,
+#motor-works-root.is-paused .mw-cutaway,
+#motor-works-root.is-reduced-motion .mw-hotfire-callout,
+#motor-works-root.is-paused .mw-hotfire-callout {
+  animation: none;
+}
+
+#motor-works-root.is-reduced-motion .mw-rud-stage-banner,
+#motor-works-root.is-rud-stamp .mw-rud-linger {
+  opacity: 1;
+}
+
+@keyframes mw-rud-flash {
+  0% { opacity: 0; }
+  8% { opacity: 1; }
+  22% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+@keyframes mw-rud-fireball-core {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.15); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.7); }
+}
+
+@keyframes mw-rud-fireball-mid {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+  18% { opacity: 0.95; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.85); }
+}
+
+@keyframes mw-rud-fireball-outer {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.25); }
+  24% { opacity: 0.8; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.55); }
+}
+
+@keyframes mw-rud-shock {
+  0% { width: 10%; height: 10%; opacity: 0.95; }
+  100% { width: 96%; height: 96%; opacity: 0; }
+}
+
+@keyframes mw-rud-sparks {
+  0% { opacity: 0; transform: scale(0.62); }
+  14% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes mw-rud-debris {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  12% { opacity: 1; }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx, 0%)), calc(-50% + var(--dy, 0%))) scale(0.7) rotate(48deg);
+  }
+}
+
+@keyframes mw-rud-shake {
+  0%, 100% { transform: translate(0, 0); }
+  8% { transform: translate(-7px, 3px); }
+  16% { transform: translate(8px, -4px); }
+  24% { transform: translate(-6px, -2px); }
+  32% { transform: translate(6px, 3px); }
+  44% { transform: translate(-4px, 2px); }
+  56% { transform: translate(3px, -2px); }
+  70% { transform: translate(-2px, 1px); }
+}
+
+@keyframes mw-rud-smoke {
+  0% { transform: translate(-50%, 18%) scale(0.7); opacity: 0.15; }
+  40% { opacity: 0.55; }
+  100% { transform: translate(-50%, -42%) scale(1.25); opacity: 0; }
+}
+
+@keyframes mw-hotfire-throat {
+  0%, 100% { opacity: 0.35; transform: translate(-50%, -50%) scale(0.85); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+}
+
+@keyframes mw-hotfire-plume {
+  0% { height: 0; opacity: 0.2; }
+  18% { height: 26%; opacity: 0.95; }
+  100% { height: 24%; opacity: 0.75; }
+}
+
+@keyframes mw-hotfire-diamond {
+  0%, 100% { opacity: 0.35; }
+  35% { opacity: 1; }
+  70% { opacity: 0.55; }
+}
+
+@keyframes mw-hotfire-steam {
+  0% { opacity: 0; transform: translateY(8px) scale(0.7); }
+  30% { opacity: 0.7; }
+  100% { opacity: 0; transform: translateY(-18px) scale(1.2); }
+}
+
+@keyframes mw-hotfire-rumble {
+  0%, 100% { transform: translate(0, 0); }
+  12% { transform: translate(-1px, 1px); }
+  24% { transform: translate(1px, -1px); }
+  36% { transform: translate(-1px, 0); }
+  48% { transform: translate(1px, 1px); }
+  60% { transform: translate(-1px, -1px); }
+  72% { transform: translate(1px, 0); }
+}
+
+@keyframes mw-hotfire-callout {
+  0% { opacity: 0; transform: translateY(8px); }
+  12% { opacity: 1; transform: translateY(0); }
+  78% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+
+@media (max-width: 420px) {
+  #motor-works-root .mw-rud-stage-copy,
+  #motor-works-root .mw-hotfire-callout {
+    font-size: 0.74rem;
+  }
+}
