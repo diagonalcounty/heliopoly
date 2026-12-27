@@ -1,8 +1,10 @@
 /**
- * Motor Works overlay (#391 / #392 / #393 / #397 / #398 / #399 / #401). Mounts a self-contained Arcade toy
+ * Motor Works overlay (#391 / #392 / #393 / #397 / #398 / #399 / #401 / #411). Mounts a self-contained Arcade toy
  * and tears down every listener, timer, audio node, and DOM node on exit.
  */
 import "./motor-works.css";
+import "./motor-works-fx.css";
+import "./assembly.css";
 import { isSoundOn, setSoundOn } from "../../audio/settings";
 import {
   installMotorAudioUnlock,
@@ -15,42 +17,61 @@ import {
 } from "./cues";
 import {
   ASSEMBLY_HINT,
-  ASSEMBLY_PARTS,
-  ASSEMBLY_SUMMARY,
   ASSEMBLY_WRONG_SOCKET,
   assemblyPart,
   createAssembly,
-  flowLitThrough,
+  createAssemblyHint,
+  dismissAssemblyHint,
   isAssemblyComplete,
-  isAssemblyPartId,
   placePart,
   selectPart,
-  type AssemblyPartId,
+  type AssemblyHintState,
   type AssemblyState,
 } from "./assembly";
+import {
+  assemblyScreenHtml,
+  bindAssemblyScreen,
+  clearAssemblyDragGhost,
+} from "./assembly-ui";
 import { cardBlockReason, cardIsUsable } from "./disabled";
 import { factoryStations } from "./factory";
 import {
   GAUGE_POP_MS,
-  engineGateLabel,
   gaugeDeltas,
+  gaugeFillPercent,
+  gaugeNeedLabel,
   hasGaugeDelta,
   movesLeftLabel,
+  movesLeftPillLabel,
   movesReadyLabel,
   nextEngineGoal,
   signedDeltaLabel,
+  type EngineGate,
   type GaugeDeltas,
 } from "./feedback";
-import { HELP_TOPICS, helpAriaLabel, isHelpId, type HelpId } from "./help";
+import { HELP_LEGEND, HELP_TOPICS, helpAriaLabel, isHelpId, type HelpId } from "./help";
 import { coachNudge } from "./nudge";
 import {
   RESTORE_BANNER_COPY,
-  RUD_BOOM_MS,
   canInspectRemove,
   partInspectCopy,
   removeBlockedReason,
   restoreSpotlightOn,
 } from "./inspect";
+import {
+  HOT_FIRE_FX_MS,
+  RUD_BOOM_MS,
+  hotFireCallouts,
+  hotFireCalloutsHtml,
+  hotFireFxHtml,
+  rudBoomHtml,
+  rudCauseFromHotFire,
+  rudCauseFromPart,
+  rudLingerHtml,
+  rudStageBannerHtml,
+  type HotFireCallout,
+  type RudCause,
+} from "./fx";
 import {
   changedGuideGauge,
   clearGuideDismissal,
@@ -140,11 +161,6 @@ const CARD_IDS: ActionCardId[] = [
   "automate",
 ];
 
-const CARD_HELP: Partial<Record<ActionCardId, HelpId>> = {
-  question: "question",
-  simplify: "simplify",
-};
-
 export interface MotorWorksHandle {
   close: () => void;
   isOpen: () => boolean;
@@ -190,8 +206,38 @@ function plateReady(src: string): boolean {
   return !!cached && cached.complete && cached.naturalWidth > 0;
 }
 
-function helpChip(id: HelpId): string {
-  return `<button type="button" class="mw-help" data-help="${id}" aria-label="${helpAriaLabel(id)}">?</button>`;
+function gaugeTileHtml(opts: {
+  id: "thrust" | "flow" | "reliability" | "build";
+  label: string;
+  gloss: string;
+  value: string;
+  current: number;
+  need: number;
+  gate: EngineGate | null;
+  coach: boolean;
+  nudge: boolean;
+}): string {
+  const fill = gaugeFillPercent(opts.current, opts.need);
+  const ready = opts.current >= opts.need;
+  const needText = opts.gate
+    ? gaugeNeedLabel(opts.label, opts.gate)
+    : ready
+      ? "Build Ready"
+      : "need 100%";
+  const classes = [
+    "mw-gauge",
+    opts.coach ? "is-coach" : "",
+    opts.nudge ? "is-nudge" : "",
+    ready ? "is-ready" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `<div data-gauge="${opts.id}" class="${classes}">
+    <span>${opts.label}<small>${opts.gloss}</small></span>
+    <b>${opts.value}</b>
+    <i>${needText}</i>
+    <div class="mw-gauge-bar" aria-hidden="true"><em style="width:${fill}%"></em></div>
+  </div>`;
 }
 
 export function isMotorWorksOpen(): boolean {
@@ -214,14 +260,7 @@ export function openMotorWorks(opts: MountOpts): void {
   let assembly: AssemblyState = createAssembly();
   let assemblyReturn: "start" | "play" = "play";
   let assemblyStatus = ASSEMBLY_HINT;
-  let assemblyDrag: {
-    partId: AssemblyPartId;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
-  } | null = null;
-  let assemblyGhost: HTMLElement | null = null;
+  let assemblyHint: AssemblyHintState = createAssemblyHint();
   let paused = document.visibilityState === "hidden";
   let plumeTimer: number | null = null;
   let firing = false;
@@ -238,6 +277,9 @@ export function openMotorWorks(opts: MountOpts): void {
   let popoverReason: string | null = null;
   let rudBoom = false;
   let rudBoomTimer: number | null = null;
+  let rudCause: RudCause | null = null;
+  let hotFireCalloutLines: HotFireCallout[] | null = null;
+  let hotFireCalloutTimer: number | null = null;
   let helpOpen: HelpId | null = null;
   let howtoOpen = false;
   let guideDismissed = isGuideDismissed();
@@ -288,6 +330,24 @@ export function openMotorWorks(opts: MountOpts): void {
   const stopRudBoom = () => {
     clearRudBoomTimer();
     rudBoom = false;
+  };
+
+  const clearHotFireCallouts = () => {
+    if (hotFireCalloutTimer != null) {
+      window.clearTimeout(hotFireCalloutTimer);
+      hotFireCalloutTimer = null;
+    }
+    hotFireCalloutLines = null;
+  };
+
+  const queueHotFireCallouts = (before: typeof state, after: typeof state) => {
+    clearHotFireCallouts();
+    hotFireCalloutLines = hotFireCallouts(before, after, gaugeDeltas(before, after));
+    hotFireCalloutTimer = window.setTimeout(() => {
+      hotFireCalloutTimer = null;
+      hotFireCalloutLines = null;
+      if (document.body.contains(root)) render();
+    }, reducedMotion() || paused ? GAUGE_POP_MS : HOT_FIRE_FX_MS);
   };
 
   const startRudBoom = () => {
@@ -353,9 +413,7 @@ export function openMotorWorks(opts: MountOpts): void {
   };
 
   const clearAssemblyGhost = () => {
-    assemblyGhost?.remove();
-    assemblyGhost = null;
-    assemblyDrag = null;
+    clearAssemblyDragGhost();
   };
 
   const close = () => {
@@ -364,6 +422,8 @@ export function openMotorWorks(opts: MountOpts): void {
     clearPlumeTimer();
     clearGaugePops();
     stopRudBoom();
+    clearHotFireCallouts();
+    rudCause = null;
     closePopover();
     clearAssemblyGhost();
     teardownMotorAudio();
@@ -426,12 +486,15 @@ export function openMotorWorks(opts: MountOpts): void {
     if (screen !== "play") return;
     const inspecting = inspectedPart != null;
     const rud = restoreSpotlightOn(state);
-    if (!inspecting && !rud) return;
+    const standFx = firing || hotFireCalloutLines != null;
+    if (!inspecting && !rud && !standFx) return;
     const play = playScroller();
     const cutaway = root.querySelector<HTMLElement>(".mw-cutaway");
     if (!play || !cutaway) return;
 
-    const wide = window.innerWidth >= 900;
+    const wide =
+      window.innerWidth >= 900 &&
+      window.matchMedia("(orientation: landscape)").matches;
     let floor = window.innerHeight;
     if (inspecting && !wide) {
       const card = root.querySelector<HTMLElement>(".mw-part-popover-card");
@@ -439,7 +502,13 @@ export function openMotorWorks(opts: MountOpts): void {
     }
     if (rud) {
       const dock = root.querySelector<HTMLElement>(".mw-action-dock");
-      if (dock) floor = Math.min(floor, dock.getBoundingClientRect().top);
+      if (dock) {
+        floor = Math.min(floor, dock.getBoundingClientRect().top);
+        const dockBox = dock.getBoundingClientRect();
+        if (dockBox.top >= window.innerHeight - 4 || dockBox.bottom > window.innerHeight + 1) {
+          play.scrollTop += dockBox.bottom - window.innerHeight + 8;
+        }
+      }
     }
 
     const pad = 8;
@@ -506,12 +575,15 @@ export function openMotorWorks(opts: MountOpts): void {
     guideDismissed = isGuideDismissed();
     clearGaugePops();
     stopRudBoom();
+    clearHotFireCallouts();
+    rudCause = null;
     closePopover();
     status = "Tap a card or a spare part. Hot-Fire ends the quarter.";
     if (!readAssemblyDone()) {
       assembly = createAssembly();
       assemblyReturn = "play";
       assemblyStatus = ASSEMBLY_HINT;
+      assemblyHint = createAssemblyHint();
       screen = "assembly";
     }
     render();
@@ -525,6 +597,7 @@ export function openMotorWorks(opts: MountOpts): void {
     assembly = createAssembly();
     assemblyReturn = screen === "play" ? "play" : "start";
     assemblyStatus = ASSEMBLY_HINT;
+    assemblyHint = createAssemblyHint();
     screen = "assembly";
     render();
   };
@@ -562,6 +635,10 @@ export function openMotorWorks(opts: MountOpts): void {
 
   const howtoDrawerHtml = () => {
     if (!howtoOpen) return "";
+    const legend = HELP_LEGEND.map((id) => {
+      const topic = HELP_TOPICS[id];
+      return `<li><strong>${topic.name}</strong> — ${topic.sentence}</li>`;
+    }).join("");
     return `<div class="mw-howto" id="mw-howto" role="dialog" aria-modal="true" aria-labelledby="mw-howto-title">
       <div class="mw-howto-card">
         <h2 id="mw-howto-title">How to Play</h2>
@@ -570,6 +647,8 @@ export function openMotorWorks(opts: MountOpts): void {
           <li>Watch the gauges jump.</li>
           <li>Hot-Fire, then see if you beat SpaceX's date.</li>
         </ol>
+        <h3 class="mw-howto-legend-title">What the words mean</h3>
+        <ul class="mw-howto-legend" id="mw-help-legend">${legend}</ul>
         <button type="button" class="mw-primary" id="mw-howto-replay">Show the coach again</button>
         <button type="button" class="mw-secondary" id="mw-howto-see-motor" data-replay-assembly>
           See how a motor works
@@ -589,16 +668,14 @@ export function openMotorWorks(opts: MountOpts): void {
   };
 
   const bindHowto = () => {
-    root.querySelector("#mw-howto-open")?.addEventListener(
-      "click",
-      () => {
-        howtoOpen = true;
-        helpOpen = null;
-        closePopover();
-        render();
-      },
-      { signal },
-    );
+    const openHelp = () => {
+      howtoOpen = true;
+      helpOpen = null;
+      closePopover();
+      render();
+    };
+    root.querySelector("#mw-howto-open")?.addEventListener("click", openHelp, { signal });
+    root.querySelector("#mw-help-open")?.addEventListener("click", openHelp, { signal });
     root.querySelector("#mw-howto-close")?.addEventListener(
       "click",
       () => {
@@ -787,6 +864,7 @@ export function openMotorWorks(opts: MountOpts): void {
     const next = placePart(assembly, partId, socketId);
     if (next === assembly) return;
     assembly = next;
+    assemblyHint = dismissAssemblyHint(assemblyHint);
     if (assembly.rejected) {
       assemblyStatus = ASSEMBLY_WRONG_SOCKET;
     } else if (assembly.lastPlaced) {
@@ -796,202 +874,42 @@ export function openMotorWorks(opts: MountOpts): void {
     render();
   };
 
-  const assemblyBlueprintSvg = () => `
-    <svg class="mw-assembly-svg" viewBox="0 0 240 420" aria-hidden="true">
-      <defs>
-        <pattern id="mw-assembly-grid" width="16" height="16" patternUnits="userSpaceOnUse">
-          <path d="M 16 0 L 0 0 0 16" fill="none" stroke="#1b3a5a" stroke-width="0.6" />
-        </pattern>
-      </defs>
-      <rect x="0" y="0" width="240" height="420" fill="#071526" />
-      <rect x="0" y="0" width="240" height="420" fill="url(#mw-assembly-grid)" />
-      <path d="M78 28 h84 v36 h18 v52 h-18 v28 h28 v78 h-28 v36 h22 l18 92 h-124 l18-92 h22 v-36 h-28 v-78 h28 v-28 h-18 v-52 h18 z"
-        fill="none" stroke="#6ec8ff" stroke-width="1.6" />
-      <circle cx="120" cy="52" r="16" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <path d="M104 118 h32 M108 128 h24" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <rect x="92" y="168" width="56" height="64" rx="4" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <path d="M96 268 h48 l14 78 h-76 z" fill="none" stroke="#8fd4ff" stroke-width="1.2" />
-      <text x="12" y="18" fill="#6ec8ff" font-size="9" letter-spacing="1.2">FIG. A · MOTOR CUTAWAY</text>
-    </svg>
-  `;
-
   const renderAssembly = () => {
-    const complete = isAssemblyComplete(assembly);
     const doneLabel = assemblyReturn === "start" ? "Back to Start" : "Start Turn 1";
-    root.innerHTML = `
-      <div class="mw-shell mw-assembly">
-        <header class="mw-top">
-          <p class="mw-kicker">Arcade · Motor Works</p>
-          <div class="mw-top-actions">
-            <button type="button" class="mw-skip" id="mw-assembly-skip">Skip</button>
-            <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
-            <button type="button" class="mw-exit" id="mw-exit">Exit</button>
-          </div>
-        </header>
-        <div class="mw-assembly-copy">
-          <h1>Put the motor together</h1>
-          <p class="mw-hint">Place the 4 parts on the glowing blueprint. Any order is fine.</p>
-        </div>
-        <div class="mw-assembly-stage">
-          <div class="mw-assembly-blueprint" id="mw-assembly-blueprint">
-            ${assemblyBlueprintSvg()}
-            <ol class="mw-flow" aria-hidden="true">
-              ${ASSEMBLY_PARTS.map((part, index) => {
-                const lit = flowLitThrough(assembly, part.id);
-                const nodeLit = assembly.placed[part.id];
-                return `<li class="mw-flow-step ${nodeLit ? "is-lit" : ""} ${lit ? "is-through" : ""}" data-flow="${part.id}">
-                  <span class="mw-flow-node"></span>
-                  ${index < ASSEMBLY_PARTS.length - 1 ? `<span class="mw-flow-line ${lit && assembly.placed[ASSEMBLY_PARTS[index + 1]!.id] ? "is-lit" : ""}"></span>` : ""}
-                </li>`;
-              }).join("")}
-            </ol>
-            ${ASSEMBLY_PARTS.map((part) => {
-              const placed = assembly.placed[part.id];
-              const waiting = !!assembly.selected && !placed;
-              return `<button type="button" class="mw-socket mw-socket-${part.id} ${placed ? "is-placed" : ""} ${waiting ? "is-target" : ""}"
-                data-socket="${part.id}"
-                aria-label="${placed ? `${part.name} placed` : `${part.name} outline`}"
-                ${placed ? "disabled" : ""}>
-                <span>${part.name}</span>
-              </button>`;
-            }).join("")}
-          </div>
-        </div>
-        <p class="mw-status" id="mw-assembly-status" aria-live="polite">${assemblyStatus}</p>
-        ${
-          complete
-            ? `<p class="mw-assembly-summary" id="mw-assembly-summary">${ASSEMBLY_SUMMARY}</p>`
-            : ""
-        }
-        <div class="mw-assembly-bin" aria-label="Parts bin">
-          ${ASSEMBLY_PARTS.filter((part) => !assembly.placed[part.id])
-            .map((part) => {
-              const selected = assembly.selected === part.id;
-              return `<button type="button" class="mw-assembly-part ${selected ? "is-selected" : ""}"
-                data-assembly-part="${part.id}"
-                aria-pressed="${selected}">
-                ${part.name}
-              </button>`;
-            })
-            .join("")}
-        </div>
-        ${
-          complete
-            ? `<button type="button" class="mw-primary" id="mw-assembly-done">${doneLabel}</button>`
-            : ""
-        }
-      </div>
-    `;
-
-    bindMute();
-    root.querySelector("#mw-exit")!.addEventListener("click", close, { signal });
-    root.querySelector("#mw-assembly-skip")!.addEventListener(
-      "click",
-      () => {
-        unlockMotorAudio();
-        leaveAssembly();
-      },
-      { signal },
-    );
-    root.querySelector("#mw-assembly-done")?.addEventListener(
-      "click",
-      () => {
-        unlockMotorAudio();
-        leaveAssembly();
-      },
-      { signal },
-    );
-    bindAssemblyInteractions();
-  };
-
-  const bindAssemblyInteractions = () => {
-    const moveGhost = (x: number, y: number) => {
-      if (!assemblyGhost) return;
-      assemblyGhost.style.left = `${x}px`;
-      assemblyGhost.style.top = `${y}px`;
-    };
-
-    const socketFromPoint = (x: number, y: number): string | null => {
-      const hit = document.elementFromPoint(x, y);
-      const socket = hit?.closest<HTMLElement>("[data-socket]");
-      return socket?.dataset.socket ?? null;
-    };
-
-    root.querySelectorAll<HTMLButtonElement>("[data-assembly-part]").forEach((btn) => {
-      btn.addEventListener(
-        "pointerdown",
-        (event) => {
-          const partId = btn.dataset.assemblyPart;
-          if (!partId || !isAssemblyPartId(partId) || assembly.placed[partId]) return;
-          unlockMotorAudio();
-          event.preventDefault();
-          btn.setPointerCapture(event.pointerId);
-          assemblyDrag = {
-            partId,
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            moved: false,
-          };
-        },
-        { signal },
-      );
-      btn.addEventListener(
-        "pointermove",
-        (event) => {
-          if (!assemblyDrag || assemblyDrag.pointerId !== event.pointerId) return;
-          const dx = event.clientX - assemblyDrag.startX;
-          const dy = event.clientY - assemblyDrag.startY;
-          if (!assemblyDrag.moved && dx * dx + dy * dy < 64) return;
-          assemblyDrag.moved = true;
-          if (!assemblyGhost) {
-            assemblyGhost = document.createElement("div");
-            assemblyGhost.className = "mw-assembly-ghost";
-            assemblyGhost.textContent = assemblyPart(assemblyDrag.partId).name;
-            root.appendChild(assemblyGhost);
-          }
-          moveGhost(event.clientX, event.clientY);
-        },
-        { signal },
-      );
-      const endDrag = (event: PointerEvent) => {
-        if (!assemblyDrag || assemblyDrag.pointerId !== event.pointerId) return;
-        const drag = assemblyDrag;
-        const wasMoved = drag.moved;
-        clearAssemblyGhost();
-        if (!wasMoved) {
-          unlockMotorAudio();
-          assembly = selectPart(assembly, drag.partId);
-          assemblyStatus = `Selected ${assemblyPart(drag.partId).name}. Tap the outline with the same name.`;
-          render();
-          return;
-        }
-        const socketId = socketFromPoint(event.clientX, event.clientY);
-        if (socketId) applyAssemblyPlace(drag.partId, socketId);
-        else render();
-      };
-      btn.addEventListener("pointerup", endDrag, { signal });
-      btn.addEventListener("pointercancel", endDrag, { signal });
-      btn.addEventListener(
-        "click",
-        (event) => {
-          event.preventDefault();
-        },
-        { signal },
-      );
+    root.innerHTML = assemblyScreenHtml({
+      assembly,
+      status: assemblyStatus,
+      doneLabel,
+      hintVisible: assemblyHint.visible,
     });
-
-    root.querySelectorAll<HTMLButtonElement>("[data-socket]").forEach((btn) => {
-      btn.addEventListener(
-        "click",
-        () => {
-          const socketId = btn.dataset.socket;
-          if (!socketId || !assembly.selected) return;
-          unlockMotorAudio();
-          applyAssemblyPlace(assembly.selected, socketId);
-        },
-        { signal },
-      );
+    bindMute();
+    bindAssemblyScreen({
+      root,
+      signal,
+      getAssembly: () => assembly,
+      getHintVisible: () => assemblyHint.visible,
+      unlockAudio: unlockMotorAudio,
+      onSkip: leaveAssembly,
+      onDone: leaveAssembly,
+      onExit: close,
+      onHintDismiss: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+      },
+      onHintExpire: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        render();
+      },
+      onSelect: (partId) => {
+        assembly = selectPart(assembly, partId);
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        assemblyStatus = `Selected ${assemblyPart(partId).name}. Tap the outline with the same name.`;
+        render();
+      },
+      onPlace: applyAssemblyPlace,
+      onDragCancel: () => {
+        assemblyHint = dismissAssemblyHint(assemblyHint);
+        render();
+      },
     });
   };
 
@@ -1015,188 +933,225 @@ export function openMotorWorks(opts: MountOpts): void {
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
-          <div class="mw-stat" data-stat="budget"><span>Budget ${helpChip("budget")}</span><strong>${state.budget}</strong></div>
+          <div class="mw-stat" data-stat="budget"><span>Budget</span><strong>${state.budget}</strong></div>
           <div class="mw-stat ${step?.step === "date" ? "is-coach" : ""}" data-stat="date"><span>Date</span><strong>${formatQuarter(state.quarterIndex)}</strong></div>
           <div class="mw-stat"><span>Era</span><strong>${state.era} · ${era.motor}</strong></div>
           <div class="mw-stat ${step?.step === "date" ? "is-coach" : ""}" data-stat="spacex"><span>SpaceX</span><strong>${deltaLabel(delta)}</strong></div>
           <div class="mw-top-actions">
-            <button type="button" class="mw-howto-open" id="mw-howto-open">How to Play</button>
+            <button type="button" class="mw-help-open" id="mw-help-open" aria-label="Help">? Help</button>
             <button type="button" class="mw-mute" id="mw-mute">Sound on</button>
             <button type="button" class="mw-exit" id="mw-exit">Exit</button>
           </div>
         </header>
-        ${
-          step
-            ? `<div class="mw-coach-wrap">
-                <p class="mw-coach" id="mw-coach" aria-live="polite">${step.sentence}</p>
-                <button type="button" class="mw-coach-skip" id="mw-coach-skip">Skip</button>
-              </div>`
-            : ""
-        }
-        <section class="mw-race" id="mw-race" aria-label="SpaceX versus you race from 2002 to 2026">
-          <div class="mw-race-ends" aria-hidden="true">
-            <span>2002</span>
-            <span>2026</span>
+        <div class="mw-play-body">
+          <div class="mw-play-stage">
+            <section class="mw-race" id="mw-race" aria-label="SpaceX versus you race from 2002 to 2026">
+              <div class="mw-race-ends" aria-hidden="true">
+                <span>2002</span>
+                <span>2026</span>
+              </div>
+              <div class="mw-race-track">
+                ${race.pins
+                  .map(
+                    (pin) => `<span class="mw-race-pin" data-race-pin="${pin.era}" data-quarter="${pin.quarterIndex}" style="left:${pin.percent}%" aria-label="${pin.motor}, SpaceX ${pin.spacexDate}">
+                      <i></i>
+                      <b class="mw-race-pin-full">${pin.motor}</b>
+                      <b class="mw-race-pin-short">${pin.shortMotor}</b>
+                    </span>`,
+                  )
+                  .join("")}
+                ${race.qualifiedMarks
+                  .map(
+                    (mark) => `<span class="mw-race-qual" data-race-qual="${mark.era}" data-quarter="${mark.quarterIndex}" style="left:${mark.percent}%" aria-label="You qualified ${mark.motor} in ${formatQuarter(mark.quarterIndex)}"></span>`,
+                  )
+                  .join("")}
+                ${
+                  race.ghostPercent != null
+                    ? `<span class="mw-race-marker mw-race-ghost" data-race-ghost data-percent="${race.ghostPercent}" style="left:${race.ghostPercent}%" aria-label="Personal best ghost">Best</span>`
+                    : ""
+                }
+                <span class="mw-race-marker mw-race-spacex" data-race-spacex data-quarter="${race.quarterIndex}" data-percent="${race.spacexPercent}" style="left:${race.spacexPercent}%" aria-label="SpaceX now, ${formatQuarter(race.quarterIndex)}, ${race.spacexByNow}">SpaceX</span>
+                <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${race.youMotor}, build progress">You</span>
+              </div>
+              <p class="mw-race-you-label">You: ${race.youMotor}</p>
+              <p class="mw-race-spacex-label">SpaceX by now: ${race.spacexByNow}</p>
+              <p class="mw-race-delta">${era.motor} date: ${deltaLabel(delta)}</p>
+              <p class="mw-race-callout" id="mw-race-callout">${race.callout}</p>
+            </section>
+            <div class="mw-stand">
+              <p class="mw-fig-badge mw-fig-stand">${era.figLabel}</p>
+              <div class="mw-cutaway ${lean > 0 ? `is-lean-${lean}` : ""}">
+                <div class="mw-plate">
+                  <img class="mw-plate-img" src="${plateSrc}" width="864" height="1152" alt="Patent cutaway of the ${era.motor} motor on the test stand" />
+                  ${PARTS.map((part) => {
+                    const pos = nodePos(state.era, part.id);
+                    const deleted = state.deletedParts.includes(part.id);
+                    const kind = part.optional ? "optional spare" : "required";
+                    const coachDelete = step?.step === "spare" && part.optional && !deleted;
+                    const inspected = inspectedPart === part.id;
+                    return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""} ${inspected ? "is-inspected" : ""}"
+                      data-part="${part.id}"
+                      style="left:${pos.x}%;top:${pos.y}%"
+                      aria-label="${part.id} ${part.name}, ${kind}${deleted ? ", deleted" : ""}"
+                      aria-expanded="${inspected ? "true" : "false"}"
+                      aria-controls="mw-part-popover">
+                      <span class="mw-node-num">${part.id}</span>
+                      ${deleted ? `<span class="mw-del">DEL</span>` : ""}
+                    </button>`;
+                  }).join("")}
+                  <div class="mw-plume" aria-hidden="true"></div>
+                  ${standPlateFxHtml()}
+                </div>
+                ${standStageFxHtml()}
+                ${
+                  restoreSpotlightOn(state) && reducedMotion()
+                    ? `<p class="mw-rud-stamp" id="mw-rud-stamp">RUD</p>`
+                    : ""
+                }
+              </div>
+              <p class="mw-hint" id="mw-stand-hint">Tap a numbered part to look at it. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
+            </div>
+            <div class="mw-gauges" aria-label="Motor gauges">
+              ${gaugeTileHtml({
+                id: "thrust",
+                label: "Thrust",
+                gloss: "how hard it pushes",
+                value: String(state.thrust),
+                current: state.thrust,
+                need: era.thrustMin,
+                gate: goal.thrust,
+                coach: watchGauge === "thrust",
+                nudge: nudgeOn && nudge.laggingGauge === "thrust",
+              })}
+              ${gaugeTileHtml({
+                id: "flow",
+                label: "Flow",
+                gloss: "factory speed",
+                value: String(state.flow),
+                current: state.flow,
+                need: era.flowMin,
+                gate: goal.flow,
+                coach: watchGauge === "flow",
+                nudge: nudgeOn && nudge.laggingGauge === "flow",
+              })}
+              ${gaugeTileHtml({
+                id: "reliability",
+                label: "Reliability",
+                gloss: "won't blow up",
+                value: String(state.reliability),
+                current: state.reliability,
+                need: era.reliabilityMin,
+                gate: goal.reliability,
+                coach: watchGauge === "reliability",
+                nudge: nudgeOn && nudge.laggingGauge === "reliability",
+              })}
+              ${gaugeTileHtml({
+                id: "build",
+                label: "Build",
+                gloss: `next: ${goal.motor}`,
+                value: `${state.progress}%`,
+                current: state.progress,
+                need: 100,
+                gate: null,
+                coach: watchGauge === "build",
+                nudge: false,
+              })}
+            </div>
+            <div class="mw-factory" aria-label="Factory floor: Foundry to 3D Printers to Assembly to Test Stand">
+              ${stations
+                .map(
+                  (st) => `<div class="mw-station ${st.bottleneck ? "is-bottleneck" : ""}" data-station="${st.id}">
+                    <span>${st.name}</span>
+                    <b>${st.throughput}</b>
+                    ${st.bottleneck ? `<em>BOTTLENECK</em>` : ""}
+                  </div>`,
+                )
+                .join("")}
+            </div>
           </div>
-          <div class="mw-race-track">
-            ${race.pins
-              .map(
-                (pin) => `<span class="mw-race-pin" data-race-pin="${pin.era}" data-quarter="${pin.quarterIndex}" style="left:${pin.percent}%" aria-label="${pin.motor}, SpaceX ${pin.spacexDate}">
-                  <i></i>
-                  <b class="mw-race-pin-full">${pin.motor}</b>
-                  <b class="mw-race-pin-short">${pin.shortMotor}</b>
-                </span>`,
-              )
-              .join("")}
-            ${race.qualifiedMarks
-              .map(
-                (mark) => `<span class="mw-race-qual" data-race-qual="${mark.era}" data-quarter="${mark.quarterIndex}" style="left:${mark.percent}%" aria-label="You qualified ${mark.motor} in ${formatQuarter(mark.quarterIndex)}"></span>`,
-              )
-              .join("")}
-            ${
-              race.ghostPercent != null
-                ? `<span class="mw-race-marker mw-race-ghost" data-race-ghost data-percent="${race.ghostPercent}" style="left:${race.ghostPercent}%" aria-label="Personal best ghost">Best</span>`
-                : ""
-            }
-            <span class="mw-race-marker mw-race-spacex" data-race-spacex data-quarter="${race.quarterIndex}" data-percent="${race.spacexPercent}" style="left:${race.spacexPercent}%" aria-label="SpaceX now, ${formatQuarter(race.quarterIndex)}, ${race.spacexByNow}">SpaceX</span>
-            <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${race.youMotor}, build progress">You</span>
-          </div>
-          <p class="mw-race-you-label">You: ${race.youMotor}</p>
-          <p class="mw-race-spacex-label">SpaceX by now: ${race.spacexByNow}</p>
-          <p class="mw-race-delta">${era.motor} date: ${deltaLabel(delta)}</p>
-          <p class="mw-race-callout" id="mw-race-callout">${race.callout}</p>
-        </section>
-        <div class="mw-gauges" aria-label="Motor gauges">
-          <div data-gauge="thrust" class="${watchGauge === "thrust" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "thrust" ? "is-nudge" : ""}"><span>Thrust ${helpChip("thrust")}</span><b>${state.thrust}</b><i>need ${era.thrustMin}</i></div>
-          <div data-gauge="flow" class="${watchGauge === "flow" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "flow" ? "is-nudge" : ""}"><span>Flow ${helpChip("flow")}</span><b>${state.flow}</b><i>need ${era.flowMin}</i></div>
-          <div data-gauge="reliability" class="${watchGauge === "reliability" ? "is-coach" : ""} ${nudgeOn && nudge.laggingGauge === "reliability" ? "is-nudge" : ""}"><span>Reliability ${helpChip("reliability")}</span><b>${state.reliability}</b><i>need ${era.reliabilityMin}</i></div>
-          <div data-gauge="build" class="${watchGauge === "build" ? "is-coach" : ""} ${nudgeOn ? "is-nudge-moves" : ""}"><span>Build ${helpChip("moves")}</span><b>${state.progress}%</b><i data-moves="left">${movesLeftLabel(state.ap)}</i></div>
-        </div>
-        <section class="mw-next-goal" id="mw-next-goal" aria-label="Next Engine Goal">
-          <p class="mw-next-goal-label">Next Engine Goal ${helpChip("eraGoal")}</p>
-          <p class="mw-next-goal-motor">Next engine: ${goal.motor}</p>
-          <p class="mw-next-goal-build">Build ${goal.progress}%</p>
-          <ul class="mw-next-goal-gates">
-            <li>${engineGateLabel("Thrust", goal.thrust)}</li>
-            <li>${engineGateLabel("Flow", goal.flow)}</li>
-            <li>${engineGateLabel("Reliability", goal.reliability)}</li>
-          </ul>
-        </section>
-        <div class="mw-factory" aria-label="Factory floor: Foundry to 3D Printers to Assembly to Test Stand">
-          ${stations
-            .map(
-              (st) => `<div class="mw-station ${st.bottleneck ? "is-bottleneck" : ""}" data-station="${st.id}">
-                <span>${st.name}${st.bottleneck ? ` ${helpChip("bottleneck")}` : ""}</span>
-                <b>${st.throughput}</b>
-                ${st.bottleneck ? `<em>BOTTLENECK</em>` : ""}
-              </div>`,
-            )
-            .join("")}
-        </div>
-        <div class="mw-stand">
-          <p class="mw-fig-badge mw-fig-stand">${era.figLabel}</p>
-          <div class="mw-cutaway ${lean > 0 ? `is-lean-${lean}` : ""}">
-            <div class="mw-plate">
-              <img class="mw-plate-img" src="${plateSrc}" width="864" height="1152" alt="Patent cutaway of the ${era.motor} motor on the test stand" />
-              ${PARTS.map((part) => {
-                const pos = nodePos(state.era, part.id);
-                const deleted = state.deletedParts.includes(part.id);
-                const kind = part.optional ? "optional spare" : "required";
-                const coachDelete = step?.step === "spare" && part.optional && !deleted;
-                const inspected = inspectedPart === part.id;
-                return `<button type="button" class="mw-node ${part.optional ? "is-optional" : "is-required"} ${deleted ? "is-deleted" : ""} ${coachDelete ? "is-coach" : ""} ${inspected ? "is-inspected" : ""}"
-                  data-part="${part.id}"
-                  style="left:${pos.x}%;top:${pos.y}%"
-                  aria-label="${part.id} ${part.name}, ${kind}${deleted ? ", deleted" : ""}"
-                  aria-expanded="${inspected ? "true" : "false"}"
-                  aria-controls="mw-part-popover">
-                  <span class="mw-node-num">${part.id}</span>
-                  ${deleted ? `<span class="mw-del">DEL</span>` : ""}
-                </button>`;
-              }).join("")}
-              <div class="mw-plume" aria-hidden="true"></div>
-              ${rudFxHtml()}
+          <div class="mw-play-controls">
+            <div class="mw-moves-bar">
+              <p class="mw-moves-pill" id="mw-moves" data-moves="left">${movesLeftPillLabel(state.ap)}</p>
+              ${
+                step
+                  ? `<div class="mw-coach-wrap">
+                      <p class="mw-coach" id="mw-coach" aria-live="polite">${step.sentence}</p>
+                      <button type="button" class="mw-coach-skip" id="mw-coach-skip">Skip</button>
+                    </div>`
+                  : ""
+              }
             </div>
             ${
-              restoreSpotlightOn(state) && reducedMotion()
-                ? `<p class="mw-rud-stamp" id="mw-rud-stamp">RUD</p>`
+              lean > 0 || state.overdriveFlash || state.lineJam
+                ? `<div class="mw-combo-row" aria-live="polite">
+              ${lean > 0 ? `<span class="mw-lean-badge" id="mw-lean-badge">Lean Streak x${lean}</span>` : ""}
+              ${state.overdriveFlash ? `<span class="mw-overdrive-badge" id="mw-overdrive-badge">OVERDRIVE!</span>` : ""}
+              ${state.lineJam ? `<span class="mw-jam-badge" id="mw-jam-badge">Line jam — Delete spares first!</span>` : ""}
+            </div>`
                 : ""
             }
-          </div>
-          <p class="mw-hint">Tap a numbered part to look at it. Spare parts like the sensor bracket can go. The turbopump and injector must stay — they feed and spray the fuel.</p>
-        </div>
-        ${
-          lean > 0 || state.overdriveFlash || state.lineJam
-            ? `<div class="mw-combo-row" aria-live="polite">
-          ${lean > 0 ? `<span class="mw-lean-badge" id="mw-lean-badge">Lean Streak x${lean}</span>` : ""}
-          ${state.overdriveFlash ? `<span class="mw-overdrive-badge" id="mw-overdrive-badge">OVERDRIVE!</span>` : ""}
-          ${state.lineJam ? `<span class="mw-jam-badge" id="mw-jam-badge">Line jam — Delete spares first!</span>` : ""}
-        </div>`
-            : ""
-        }
-        <div class="mw-status-row">
-          <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
-          ${helpChip("rud")}
-        </div>
-        <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
-          ${CARD_IDS
-            .map((id) => {
-              const copy = eraCardCopy(state.era, id);
-              const usable = cardIsUsable(state, id);
-              const helpId = CARD_HELP[id];
-              const spareWarn =
-                id === "automate" && automateNeedsSparesGone(state)
-                  ? `<em class="mw-card-warn">Delete spares first!</em>`
-                  : "";
-              return `<div class="mw-card-wrap">
-                <button type="button" class="mw-card ${step?.step === "pick" && usable ? "is-coach" : ""} ${
-                  id === "automate" && automateNeedsSparesGone(state) ? "is-warn" : ""
-                }" data-card="${id}" aria-disabled="${usable ? "false" : "true"}">
-                  <small>${copy.family}</small>
-                  <strong>${copy.title}</strong>
-                  <span>${copy.blurb}</span>
-                  ${spareWarn}
+            <div class="mw-status-row">
+              <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
+            </div>
+            <div class="mw-cards ${step?.step === "pick" ? "is-coach" : ""}">
+              ${CARD_IDS
+                .map((id) => {
+                  const copy = eraCardCopy(state.era, id);
+                  const usable = cardIsUsable(state, id);
+                  const spareWarn =
+                    id === "automate" && automateNeedsSparesGone(state)
+                      ? `<em class="mw-card-warn">Delete spares first!</em>`
+                      : "";
+                  return `<div class="mw-card-wrap">
+                    <button type="button" class="mw-card ${step?.step === "pick" && usable ? "is-coach" : ""} ${
+                      id === "automate" && automateNeedsSparesGone(state) ? "is-warn" : ""
+                    }" data-card="${id}" aria-disabled="${usable ? "false" : "true"}">
+                      <small>${copy.family}</small>
+                      <strong>${copy.title}</strong>
+                      <span>${copy.blurb}</span>
+                      ${spareWarn}
+                    </button>
+                  </div>`;
+                })
+                .join("")}
+            </div>
+            <div class="mw-action-dock">
+              ${
+                restoreSpotlightOn(state)
+                  ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
+                  : ""
+              }
+              ${
+                ctaRestore
+                  ? ""
+                  : `<div class="mw-fire-tools">
+                <div class="mw-pressure ${holdingFire ? "is-holding" : ""} ${qualifyFire ? "is-qualify" : ""}" id="mw-pressure" aria-hidden="true">
+                  <span class="mw-pressure-label">${qualifyFire ? "Qualification Fire" : "Hold to Fire"}</span>
+                  <i class="mw-pressure-needle"></i>
+                </div>
+                <button type="button" class="mw-push-harder ${pushHarder ? "is-on" : ""}" id="mw-push-harder" aria-pressed="${pushHarder ? "true" : "false"}">
+                  Push It Harder
                 </button>
-                ${helpId ? helpChip(helpId) : ""}
-              </div>`;
-            })
-            .join("")}
-        </div>
-        <div class="mw-action-dock">
-          ${
-            restoreSpotlightOn(state)
-              ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
-              : ""
-          }
-          ${
-            ctaRestore
-              ? ""
-              : `<div class="mw-fire-tools">
-            <div class="mw-pressure ${holdingFire ? "is-holding" : ""} ${qualifyFire ? "is-qualify" : ""}" id="mw-pressure" aria-hidden="true">
-              <span class="mw-pressure-label">${qualifyFire ? "Qualification Fire" : "Hold to Fire"}</span>
-              <i class="mw-pressure-needle"></i>
+                <p class="mw-fire-preview">${
+                  qualifyFire
+                    ? "Qualification Fire — this burn can lock in the motor."
+                    : firePreview === "close"
+                      ? "Spare parts or thin Reliability: this could be a Close Call."
+                      : firePreview === "blowup"
+                        ? "Reliability is too low. This burn can Blow-Up."
+                        : "Reliability looks ready for a Clean Burn."
+                }</p>
+              </div>`
+              }
+              <button type="button" class="mw-primary mw-cta ${step?.step === "hotfire" ? "is-coach" : ""} ${
+                ctaRestore ? "is-restore" : ""
+              } ${qualifyFire && !ctaRestore ? "is-qualify" : ""} ${holdingFire ? "is-holding" : ""}" id="mw-cta" ${
+                ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
+              }>
+                ${ctaRestore ? "Restore Part" : "Hot-Fire"}
+              </button>
             </div>
-            <button type="button" class="mw-push-harder ${pushHarder ? "is-on" : ""}" id="mw-push-harder" aria-pressed="${pushHarder ? "true" : "false"}">
-              Push It Harder
-            </button>
-            <p class="mw-fire-preview">${
-              qualifyFire
-                ? "Qualification Fire — this burn can lock in the motor."
-                : firePreview === "close"
-                  ? "Spare parts or thin Reliability: this could be a Close Call."
-                  : firePreview === "blowup"
-                    ? "Reliability is too low. This burn can Blow-Up."
-                    : "Reliability looks ready for a Clean Burn."
-            }</p>
-          </div>`
-          }
-          <button type="button" class="mw-primary mw-cta ${step?.step === "hotfire" ? "is-coach" : ""} ${
-            ctaRestore ? "is-restore" : ""
-          } ${qualifyFire && !ctaRestore ? "is-qualify" : ""} ${holdingFire ? "is-holding" : ""}" id="mw-cta" ${
-            ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
-          }>
-            ${ctaRestore ? "Restore Part" : "Hot-Fire"}
-          </button>
+          </div>
         </div>
         ${partPopoverHtml()}
         ${explainHtml()}
@@ -1240,6 +1195,8 @@ export function openMotorWorks(opts: MountOpts): void {
             queueGaugePops(before, next);
             state = next;
             noteSuccessfulMove(before, next);
+            playMotorCue("partDelete");
+            motorHaptic("partDelete");
             if (card === "automate" && wasted) {
               status = "Line jam! Delete spares first! The factory can recover.";
             } else if (next.overdriveFlash) {
@@ -1272,22 +1229,22 @@ export function openMotorWorks(opts: MountOpts): void {
       );
     });
     bindPartPopover();
+    root.querySelector("#mw-restore-stage")?.addEventListener(
+      "click",
+      () => {
+        unlockMotorAudio();
+        helpOpen = null;
+        if (state.rud) applyRestorePart();
+      },
+      { signal },
+    );
     root.querySelector("#mw-cta")!.addEventListener(
       "click",
       () => {
         unlockMotorAudio();
         helpOpen = null;
         if (state.rud) {
-          const before = state;
-          const next = restorePart(state);
-          if (next !== state) {
-            queueGaugePops(before, next);
-            state = next;
-            stopRudBoom();
-            closePopover();
-            status = "Part restored. Reliability is back up. You can Hot-Fire again.";
-          }
-          render();
+          applyRestorePart();
           return;
         }
         if (!canHotFire(state) || firing) return;
@@ -1310,11 +1267,13 @@ export function openMotorWorks(opts: MountOpts): void {
         if (didRud) {
           playMotorCue("rud");
           startRudBoom();
+          rudCause = rudCauseFromHotFire();
           closePopover();
           status = "Blow-Up. The motor broke on the stand. Restore Part.";
         } else {
           playMotorCue("hotFire");
           motorHaptic("hotFire");
+          queueHotFireCallouts(before, next);
           if (qualified) {
             playMotorCue("qualify");
             motorHaptic("qualify");
@@ -1346,7 +1305,7 @@ export function openMotorWorks(opts: MountOpts): void {
             firing = false;
             plumeTimer = null;
             if (document.body.contains(root)) render();
-          }, reducedMotion() || paused ? 0 : 700);
+          }, reducedMotion() || paused ? 0 : HOT_FIRE_FX_MS);
         }
       },
       { signal },
@@ -1386,32 +1345,37 @@ export function openMotorWorks(opts: MountOpts): void {
     cta.addEventListener("pointercancel", endHold, { signal });
   };
 
-  const rudFxHtml = () => {
-    if (!rudBoom || reducedMotion() || paused) return "";
-    return `<div class="mw-rud-fx" id="mw-rud-fx" aria-hidden="true">
-      <div class="mw-rud-flash"></div>
-      <div class="mw-rud-shock"></div>
-      <svg class="mw-rud-sparks" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <g fill="none" stroke="#ffe7a8" stroke-width="0.7">
-          <path d="M50 48 L38 22"/>
-          <path d="M50 48 L64 18"/>
-          <path d="M50 48 L78 36"/>
-          <path d="M50 48 L82 58"/>
-          <path d="M50 48 L70 78"/>
-          <path d="M50 48 L28 74"/>
-          <path d="M50 48 L18 52"/>
-          <path d="M50 48 L22 30"/>
-        </g>
-        <g fill="#6ec8ff">
-          <circle cx="36" cy="28" r="1.1"/>
-          <circle cx="68" cy="24" r="0.9"/>
-          <circle cx="76" cy="50" r="1.2"/>
-          <circle cx="62" cy="72" r="1"/>
-          <circle cx="30" cy="66" r="0.8"/>
-          <circle cx="24" cy="40" r="1"/>
-        </g>
-      </svg>
-    </div>`;
+  const applyRestorePart = () => {
+    const before = state;
+    const next = restorePart(state);
+    if (next !== state) {
+      queueGaugePops(before, next);
+      state = next;
+      stopRudBoom();
+      rudCause = null;
+      closePopover();
+      status = "Part restored. Reliability is back up. You can Hot-Fire again.";
+    }
+    render();
+  };
+
+  const standPlateFxHtml = () => {
+    const bits: string[] = [];
+    if (restoreSpotlightOn(state) && screen === "play") {
+      bits.push(rudLingerHtml());
+      if (rudBoom && !reducedMotion() && !paused) bits.push(rudBoomHtml());
+    } else if (screen === "play") {
+      if (firing && !paused && !reducedMotion()) bits.push(hotFireFxHtml());
+      if (hotFireCalloutLines) bits.push(hotFireCalloutsHtml(hotFireCalloutLines));
+    }
+    return bits.join("");
+  };
+
+  const standStageFxHtml = () => {
+    if (restoreSpotlightOn(state) && screen === "play") {
+      return rudStageBannerHtml(rudCause, canRestorePart(state));
+    }
+    return "";
   };
 
   const partPopoverHtml = () => {
@@ -1465,6 +1429,7 @@ export function openMotorWorks(opts: MountOpts): void {
       playMotorCue("rud");
       motorHaptic("partDelete");
       startRudBoom();
+      rudCause = rudCauseFromPart(part.name);
       status = `RUD! The ${part.name} is required. Restore Part before you Hot-Fire.`;
     } else {
       playMotorCue("partDelete");
@@ -1626,6 +1591,7 @@ export function openMotorWorks(opts: MountOpts): void {
         clearPlumeTimer();
         clearGaugePops();
         stopRudBoom();
+        clearHotFireCallouts();
         pauseMotorAudio();
       } else {
         resumeMotorAudio();

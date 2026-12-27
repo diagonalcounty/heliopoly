@@ -2,7 +2,7 @@
  * Locked tap-to-explain sentences (#397).
  * Run: npx tsx src/arcade/motor-works/help.test.ts
  */
-import { HELP_TOPICS, helpAriaLabel, isHelpId } from "./help";
+import { HELP_LEGEND, HELP_TOPICS, helpAriaLabel, isHelpId } from "./help";
 
 let failed = 0;
 function assert(cond: unknown, msg: string): void {
@@ -71,7 +71,13 @@ assert(
 );
 assert(isHelpId("thrust") === true, "thrust is a help id");
 assert(isHelpId("nope") === false, "unknown help id is rejected");
-assert(Object.keys(HELP_TOPICS).length === 10, "exactly 10 help chips");
+assert(Object.keys(HELP_TOPICS).length === 10, "exactly 10 help topics");
+assert(HELP_LEGEND.length === 10, "help legend lists every topic");
+assert(
+  HELP_LEGEND.every((id) => isHelpId(id) && HELP_TOPICS[id].id === id),
+  "help legend ids match topics",
+);
+assert(new Set(HELP_LEGEND).size === HELP_LEGEND.length, "help legend has no duplicates");
 
 if (failed > 0) {
   throw new Error(`${failed} assertion(s) failed`);
