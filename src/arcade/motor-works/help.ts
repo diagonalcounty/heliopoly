@@ -78,6 +78,20 @@ export const HELP_TOPICS: Record<HelpId, HelpTopic> = {
   },
 };
 
+/** Legend order for the single ? Help drawer. */
+export const HELP_LEGEND: readonly HelpId[] = [
+  "thrust",
+  "flow",
+  "reliability",
+  "budget",
+  "moves",
+  "bottleneck",
+  "question",
+  "simplify",
+  "rud",
+  "eraGoal",
+];
+
 export function helpAriaLabel(id: HelpId): string {
   return `What is ${HELP_TOPICS[id].name}?`;
 }
