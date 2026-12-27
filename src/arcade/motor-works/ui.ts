@@ -1517,6 +1517,7 @@ export function openMotorWorks(opts: MountOpts): void {
     const endHold = () => {
       holdingFire = false;
       root.classList.remove("is-holding-fire");
+      root.querySelector(".mw-pressure-needle")?.classList.remove("is-shaking");
     };
     cta.addEventListener("pointerdown", startHold, { signal });
     cta.addEventListener("pointerup", endHold, { signal });
@@ -1782,8 +1783,8 @@ export function openMotorWorks(opts: MountOpts): void {
     const best = readSpeedBest(state.speed);
     const partsBadge =
       best?.fewestParts != null
-        ? ` · Fewest Parts ${best.fewestParts}`
-        : ` · Fewest Parts ${state.fewestParts}`;
+        ? ` · Leanest Motor: ${best.fewestParts} parts`
+        : ` · Leanest Motor: ${state.fewestParts} parts`;
     const bestLine = best
       ? `Speed record on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}${partsBadge}`
       : `Speed record on ${SPEEDS[state.speed].label}: this run${partsBadge}`;

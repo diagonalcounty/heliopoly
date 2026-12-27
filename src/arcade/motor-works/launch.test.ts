@@ -11,6 +11,7 @@ import {
   medalCopy,
   medalLabel,
   missionReachLabel,
+  fewestPartsCopy,
   missionWallStats,
   nextLaunchLabel,
   recordEngineLaunch,
@@ -166,6 +167,10 @@ const ERAS: EraId[] = [1, 2, 3, 4, 5];
   );
   const wall = missionWallStats([gold, late], 3, 2);
   assert(wall.fewestPartsDeleted === 3, "Mission Wall keeps the spare-part count");
+  assert(
+    fewestPartsCopy(5) === "5 extra parts yanked. A lighter motor flies cleaner.",
+    "Mission Wall spare-part line says extra parts yanked",
+  );
   assert(wall.kabooms === 2, "Mission Wall keeps the Kaboom total");
   assert(wall.bestAltitudeKm === Math.max(gold.altitudeKm, late.altitudeKm), "Mission Wall best altitude is the max");
 }

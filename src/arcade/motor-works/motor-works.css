@@ -2122,6 +2122,10 @@
     top: 29px;
   }
 
+  #motor-works-root .mw-race-ghost {
+    top: 18px;
+  }
+
   #motor-works-root .mw-race-spacex {
     top: 40px;
   }
@@ -2192,29 +2196,37 @@
   }
 
   #motor-works-root .mw-race-track {
-    height: 48px;
+    height: 64px;
     margin: 0 12px;
   }
 
   #motor-works-root .mw-race-track::before {
-    top: 28px;
+    top: 36px;
   }
 
   #motor-works-root .mw-race-pin {
-    top: 10px;
+    top: 14px;
   }
 
   #motor-works-root .mw-race-pin[data-race-pin="2"],
   #motor-works-root .mw-race-pin[data-race-pin="4"] {
-    top: 2px;
+    top: 4px;
   }
 
   #motor-works-root .mw-race-qual {
-    top: 25px;
+    top: 33px;
+  }
+
+  #motor-works-root .mw-race-you {
+    top: 0;
+  }
+
+  #motor-works-root .mw-race-ghost {
+    top: 22px;
   }
 
   #motor-works-root .mw-race-spacex {
-    top: 34px;
+    top: 46px;
   }
 
   #motor-works-root .mw-race-you-label,
@@ -2260,7 +2272,12 @@
   }
 
   #motor-works-root .mw-fire-preview {
-    display: none;
+    display: block;
+    font-size: 0.62rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   #motor-works-root .mw-pressure {
