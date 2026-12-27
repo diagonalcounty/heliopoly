@@ -94,6 +94,46 @@ function finished(
   assert(raw.quick?.bestQuarterIndex === 88, "localStorage JSON matches the locked shape");
   const read = readSpeedBest("quick", store);
   assert(read?.bestQuarterIndex === 88, "read returns the written Quick record");
+  assert(read?.fewestParts === 9, "write stores Fewest Parts from the finished run");
+}
+
+{
+  const store = memoryStore({
+    [BEST_STORAGE_KEY]: JSON.stringify({
+      quick: {
+        bestQuarterIndex: 88,
+        bestDeltaQuarters: 9,
+        completedAt: "2026-12-26T18:00:00.000Z",
+        bestEraQuarterIndex: [14, 40, 63, 74, 88],
+      },
+    }),
+  });
+  const legacy = readSpeedBest("quick", store);
+  assert(legacy?.bestQuarterIndex === 88, "legacy records without Fewest Parts still load");
+  assert(legacy?.fewestParts == null, "legacy records leave Fewest Parts empty");
+}
+
+{
+  const store = memoryStore();
+  const leanFinish = {
+    ...finished("quick", [14, 40, 63, 74, 88]),
+    fewestParts: 6,
+  };
+  writeFinishedRun(leanFinish, "2026-12-26T18:00:00.000Z", store);
+  writeFinishedRun(
+    { ...finished("quick", [16, 42, 64, 76, 90]), fewestParts: 8 },
+    "2026-12-26T19:00:00.000Z",
+    store,
+  );
+  assert(readSpeedBest("quick", store)?.fewestParts === 6, "Fewest Parts keeps the leaner motor");
+  writeFinishedRun(
+    { ...finished("quick", [12, 38, 60, 72, 84]), fewestParts: 7 },
+    "2026-12-26T20:00:00.000Z",
+    store,
+  );
+  const mixed = readSpeedBest("quick", store)!;
+  assert(mixed.bestQuarterIndex === 84, "faster finish still updates the speed record");
+  assert(mixed.fewestParts === 6, "Fewest Parts stays at the leanest recorded motor");
 }
 
 {

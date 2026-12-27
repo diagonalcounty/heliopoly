@@ -785,6 +785,53 @@ test.describe("Arcade Motor Works #391/#392/#393", () => {
         track!.x + 18,
       );
 
+      const markerBoxes = async () => {
+        const youBox = await page.locator("[data-race-you]").boundingBox();
+        const spacexBox = await page.locator("[data-race-spacex]").boundingBox();
+        const ghost = page.locator("[data-race-ghost]");
+        const ghostBox = (await ghost.count()) > 0 ? await ghost.boundingBox() : null;
+        return { youBox, spacexBox, ghostBox };
+      };
+      const separated = (
+        a: { y: number; height: number },
+        b: { y: number; height: number },
+      ) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+      await page.evaluate(() => {
+        localStorage.setItem(
+          "heliopoly.motorWorks.best.v1",
+          JSON.stringify({
+            standard: {
+              bestQuarterIndex: 20,
+              bestDeltaQuarters: 77,
+              completedAt: "2026-12-26T18:00:00.000Z",
+              bestEraQuarterIndex: [4, 8, 12, 16, 20],
+            },
+          }),
+        );
+      });
+      await page.reload();
+      await page.goto("/?arcade=motor-works");
+      await chooseSpeed(page, "standard");
+      await page.locator("#mw-start").click();
+      await expect(page.locator("[data-race-ghost]")).toBeVisible();
+      const boxes = await markerBoxes();
+      expect(boxes.youBox, `${vp.name}: You marker has a box`).not.toBeNull();
+      expect(boxes.spacexBox, `${vp.name}: SpaceX marker has a box`).not.toBeNull();
+      expect(
+        separated(boxes.youBox!, boxes.spacexBox!),
+        `${vp.name}: You and SpaceX markers overlap`,
+      ).toBe(true);
+      if (boxes.ghostBox) {
+        expect(
+          separated(boxes.youBox!, boxes.ghostBox),
+          `${vp.name}: You and Best markers overlap`,
+        ).toBe(true);
+        expect(
+          separated(boxes.ghostBox, boxes.spacexBox!),
+          `${vp.name}: Best and SpaceX markers overlap`,
+        ).toBe(true);
+      }
+
       await expect(page.locator('[data-card="resources"] strong')).toHaveText("Bring In the Crew");
       await expect(page.locator('[data-card="factory"] strong')).toHaveText("Unjam the Line");
       await expect(page.locator('[data-card="question"] strong')).toHaveText("Do We Need This?");
@@ -1857,7 +1904,8 @@ test.describe("Motor Works assembly intro #398", () => {
     await expect(page.locator("#mw-wall-best-launch")).toContainText("Best launch");
     await expect(page.locator("#mw-wall-best-launch")).toContainText("km");
     await expect(page.locator("#mw-wall-speed")).toContainText("Speed record");
-    await expect(page.locator("#mw-wall-parts")).toContainText("Fewest parts");
+    await expect(page.locator("#mw-wall-parts")).toContainText("yanked");
+    await expect(page.locator("#mw-wall-speed")).toContainText("Leanest Motor");
     await expect(page.locator("#mw-wall-kabooms")).toContainText("Kabooms");
     await expect(page.locator("#mw-mission-wall")).not.toContainText("5-Step Flow grade");
     await expect(page.locator("#mw-fly-again")).toHaveText("Fly Again");

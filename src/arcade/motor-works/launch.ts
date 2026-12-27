@@ -291,12 +291,12 @@ export function missionWallStats(
 
 export function fewestPartsCopy(deletedSpareCount: number): string {
   if (deletedSpareCount <= 0) {
-    return "Fewest parts: every spare part stayed on the motor.";
+    return "No extra parts yanked. Every spare stayed on the motor.";
   }
   if (deletedSpareCount === 1) {
-    return "Fewest parts: 1 spare part pulled. A lighter motor flies cleaner.";
+    return "1 extra part yanked. A lighter motor flies cleaner.";
   }
-  return `Fewest parts: ${deletedSpareCount} spare parts pulled. A lighter motor flies cleaner.`;
+  return `${deletedSpareCount} extra parts yanked. A lighter motor flies cleaner.`;
 }
 
 export function kaboomCopy(kabooms: number): string {

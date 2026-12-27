@@ -28,6 +28,10 @@ import {
   restorePart,
   timelineDelta,
   victoryDelta,
+  classifyFire,
+  leanStreakOf,
+  QUICK_STRONG_RUN_MAX_QUARTERS,
+  QUICK_STRONG_RUN_MIN_QUARTERS,
   type ActionCardId,
   type MotorWorksState,
   type PartId,
@@ -264,9 +268,10 @@ function hotFireClear(state: MotorWorksState): MotorWorksState {
 
   const boosted = playResources(deleted);
   assert(
-    boosted.progress === 15,
-    "build-cost reduction: later progress gain +5 after one deletion",
+    boosted.progress === 16,
+    "build-cost reduction: later progress gain +5 after one deletion plus Lean Streak +1",
   );
+  assert(deleted.leanStreak === 1, "one spare deletion starts Lean Streak x1");
 
   let three = createInitialState();
   three = deletePart(three, 11);
@@ -339,7 +344,9 @@ function hotFireClear(state: MotorWorksState): MotorWorksState {
   const waste = playAutomate(wasteStart);
   assert(waste.ap === 1, "Locked-In Waste still spends 1 AP");
   assert(waste.budget === START_BUDGET - 12, "Locked-In Waste still spends 12 Budget");
-  assert(waste.flow === START_FLOW - 6, "Automate with 0 deletions gives Flow −6");
+  assert(waste.flow === START_FLOW - 4, "Automate with 0 deletions jams Flow without draining to 0");
+  assert(waste.flow > 0, "Automate jam never locks Flow at 0");
+  assert(waste.lineJam === true, "Automate with spare parts still attached starts a line jam");
   assert(waste.progress === 0, "Automate with 0 deletions gives +0 progress");
   assert(waste.fiveStep.lockedInWaste === 1, "Locked-In Waste is tallied");
 
@@ -347,8 +354,8 @@ function hotFireClear(state: MotorWorksState): MotorWorksState {
   const automated = playAutomate(ready);
   assert(automated.flow === ready.flow + 12, "Automate with ≥1 deletion gives Flow +12");
   assert(
-    automated.progress === 20,
-    "Automate with ≥1 deletion gives +15 progress plus the +5 deletion bonus",
+    automated.progress === 21,
+    "Automate with ≥1 deletion gives +15 progress plus deletion and Lean Streak bonuses",
   );
 }
 
@@ -435,6 +442,135 @@ function hotFireClear(state: MotorWorksState): MotorWorksState {
   assert(playCard(createInitialState(), "question").reliability === 84, "Question Reliability +4");
   const afterSpend = clearEvents(spendQuarterOn(createInitialState(), "simplify"));
   assert(afterSpend.quarterIndex === 1, "spendQuarter helper advances");
+}
+
+{
+  let s = createInitialState();
+  s = deletePart(s, 11);
+  assert(leanStreakOf(s) === 1, "Lean Streak is x1 after one spare deletion");
+  s = hotFireClear(s);
+  s = deletePart(s, 13);
+  assert(leanStreakOf(s) === 2, "Lean Streak is x2 after two spare deletions");
+  s = deletePart(s, 16);
+  assert(leanStreakOf(s) === 3, "Lean Streak is x3 after three spare deletions");
+  s = hotFireClear(s);
+  const leanBuild = playResources(s);
+  const plainBuild = playResources(createInitialState());
+  assert(
+    leanBuild.progress > plainBuild.progress,
+    "Lean Streak boosts Build speed",
+  );
+}
+
+{
+  let s = createInitialState();
+  s = playQuestion(s);
+  s = deletePart(s, 11);
+  s = hotFireClear(s);
+  s = playSimplify(s);
+  s = playAccelerate(s);
+  s = hotFireClear(s);
+  const beforeThrust = s.thrust;
+  const beforeProgress = s.progress;
+  s = playAutomate(s);
+  assert(s.overdriveFlash === true, "5-step chain in order triggers OVERDRIVE");
+  assert(s.thrust === beforeThrust + 8, "OVERDRIVE adds bonus Thrust");
+  assert(s.progress > beforeProgress, "OVERDRIVE adds bonus Build");
+}
+
+{
+  let jammed = createInitialState();
+  for (let i = 0; i < 8; i++) {
+    if (jammed.ap === 0) jammed = hotFireClear(jammed);
+    if (jammed.budget >= 12) jammed = playAutomate(jammed);
+  }
+  assert(jammed.flow >= 1, "repeated Automate never drains Flow to 0");
+  assert(jammed.lineJam === true, "Automate with spares attached leaves a recoverable line jam");
+  const recovered = playFactory(jammed.ap === 0 ? hotFireClear(jammed) : jammed);
+  assert(recovered.lineJam === false, "Clearing the bottleneck recovers the line jam");
+  assert(recovered.flow > jammed.flow || recovered.flow >= 1, "recovered Flow stays above 0");
+}
+
+{
+  const stand: MotorWorksState = {
+    ...createInitialState(),
+    progress: 20,
+    reliability: 80,
+    deletedParts: [11, 13, 16],
+    leanStreak: 3,
+  };
+  assert(classifyFire(stand) === "clean", "high Reliability and few spare parts is a Clean Burn");
+  const closeStand: MotorWorksState = {
+    ...createInitialState(),
+    progress: 20,
+    reliability: 80,
+  };
+  assert(classifyFire(closeStand) === "close", "spare parts still attached make a Close Call");
+  const pushed = hotFire(stand, { pushHarder: true });
+  const plain = hotFire(stand);
+  assert(pushed.reliability < plain.reliability, "Push It Harder trades Reliability");
+  assert(pushed.progress > plain.progress, "Push It Harder grants a Build surge");
+  const risky: MotorWorksState = {
+    ...createInitialState(),
+    reliability: 45,
+    progress: 30,
+  };
+  const blown = hotFire(risky, { pushHarder: true });
+  assert(blown.rud === true, "Push It Harder can Blow-Up a thin Reliability margin");
+  assert(blown.lastFireOutcome === "blowup", "Push It Harder Blow-Up is recorded");
+}
+
+{
+  function strongQuick(): MotorWorksState {
+    let s = createInitialState("quick");
+    let guard = 0;
+    while (s.phase !== "victory" && guard++ < 80) {
+      if (s.pendingEvent) {
+        s = clearEvents(s);
+        continue;
+      }
+      if (s.rud) {
+        s = restorePart(s);
+        continue;
+      }
+      const gate = eraBenchmark(s.era);
+      if (s.ap > 0) {
+        if (s.deletedParts.length === 0 && s.reliability > gate.reliabilityMin + 10) {
+          s = deletePart(s, 11);
+          continue;
+        }
+        if (s.reliability < Math.max(gate.reliabilityMin, 40)) {
+          s = playQuestion(s);
+          continue;
+        }
+        if (s.thrust < gate.thrustMin && s.budget >= 10) {
+          s = playResources(s);
+          continue;
+        }
+        if (s.flow < gate.flowMin && s.budget >= 8) {
+          s = playFactory(s);
+          continue;
+        }
+        if (s.progress < 100) {
+          if (s.deletedParts.length >= 1 && s.budget >= 12) s = playAutomate(s);
+          else if (s.budget >= 8) s = playFactory(s);
+          else s = playSimplify(s);
+          continue;
+        }
+        s = playQuestion(s);
+        continue;
+      }
+      s = hotFireClear(s);
+    }
+    return s;
+  }
+  const quick = strongQuick();
+  assert(quick.phase === "victory", "strong Quick run reaches victory");
+  const q = quick.qualificationQuarters[5] ?? quick.quarterIndex;
+  assert(
+    q >= QUICK_STRONG_RUN_MIN_QUARTERS && q <= QUICK_STRONG_RUN_MAX_QUARTERS,
+    `strong Quick run finishes in 10–12 quarters (got ${q})`,
+  );
 }
 
 if (failed > 0) {

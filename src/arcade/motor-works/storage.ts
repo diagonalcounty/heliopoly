@@ -27,6 +27,7 @@ export interface SpeedBestRecord {
   bestDeltaQuarters: number;
   completedAt: string;
   bestEraQuarterIndex: EraBestTuple;
+  fewestParts: number | null;
 }
 
 export type PersonalBestMap = Partial<Record<GameSpeed, SpeedBestRecord>>;
@@ -69,11 +70,20 @@ export function parseSpeedRecord(value: unknown): SpeedBestRecord | null {
   }
   const eras = parseEraBests(rec.bestEraQuarterIndex);
   if (!eras) return null;
+  let fewestParts: number | null = null;
+  if (rec.fewestParts == null) {
+    fewestParts = null;
+  } else if (isFiniteNumber(rec.fewestParts) && rec.fewestParts >= 0) {
+    fewestParts = rec.fewestParts;
+  } else {
+    return null;
+  }
   return {
     bestQuarterIndex: rec.bestQuarterIndex,
     bestDeltaQuarters: rec.bestDeltaQuarters,
     completedAt: rec.completedAt,
     bestEraQuarterIndex: eras,
+    fewestParts,
   };
 }
 
@@ -154,18 +164,30 @@ export function mergeSpeedRecord(
       incoming.bestEraQuarterIndex[i] ?? null,
     );
   }
+  const fewestParts = betterFewest(previous.fewestParts, incoming.fewestParts);
   if (incoming.bestQuarterIndex < previous.bestQuarterIndex) {
     return {
       bestQuarterIndex: incoming.bestQuarterIndex,
       bestDeltaQuarters: incoming.bestDeltaQuarters,
       completedAt: incoming.completedAt,
       bestEraQuarterIndex: eras,
+      fewestParts,
     };
   }
   return {
     ...previous,
     bestEraQuarterIndex: eras,
+    fewestParts,
   };
+}
+
+function betterFewest(
+  prev: number | null | undefined,
+  next: number | null | undefined,
+): number | null {
+  if (next == null) return prev ?? null;
+  if (prev == null) return next;
+  return Math.min(prev, next);
 }
 
 export function recordFromVictory(
@@ -179,6 +201,7 @@ export function recordFromVictory(
     bestDeltaQuarters: ERA5_BENCHMARK_QUARTER - q,
     completedAt,
     bestEraQuarterIndex: eraBestsFromState(state),
+    fewestParts: state.fewestParts ?? null,
   };
 }
 

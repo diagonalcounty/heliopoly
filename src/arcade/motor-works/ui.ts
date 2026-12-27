@@ -116,14 +116,18 @@ import {
   ERA5_BENCHMARK_QUARTER,
   PARTS,
   SPEEDS,
+  automateNeedsSparesGone,
   canHotFire,
   canResolveEvent,
   canRestorePart,
+  classifyFire,
   createInitialState,
   deletePart,
   eraBenchmark,
   formatQuarter,
   hotFire,
+  isQualificationFire,
+  leanStreakOf,
   playCard,
   resolveEvent,
   restorePart,
@@ -283,6 +287,8 @@ export function openMotorWorks(opts: MountOpts): void {
   let paused = document.visibilityState === "hidden";
   let plumeTimer: number | null = null;
   let firing = false;
+  let holdingFire = false;
+  let pushHarder = false;
   let shownPlate = eraPlateSrc(1);
   let deletedPartThisTurn = false;
   let movesMadeThisQuarter = 0;
@@ -688,6 +694,8 @@ export function openMotorWorks(opts: MountOpts): void {
     awaitingDateCheck = false;
     changedGauge = null;
     firing = false;
+    holdingFire = false;
+    pushHarder = false;
     helpOpen = null;
     howtoOpen = false;
     guideDismissed = isGuideDismissed();
@@ -746,12 +754,14 @@ export function openMotorWorks(opts: MountOpts): void {
     if (!best) {
       return `No personal best on ${SPEEDS[forSpeed].label} yet. Finish Raptor 3 to set one.`;
     }
-    return `Personal best on ${SPEEDS[forSpeed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)} versus SpaceX.`;
+    const parts =
+      best.fewestParts != null ? ` · Fewest Parts ${best.fewestParts}` : "";
+    return `Personal best on ${SPEEDS[forSpeed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)} versus SpaceX${parts}.`;
   };
 
   const speedHint = (forSpeed: GameSpeed): string => {
     if (forSpeed === "quick") {
-      return "Quick: 3 Moves each quarter, cheaper builds, and a safer Reliability line.";
+      return "Quick: a short race. 3 Moves each quarter, cheaper builds, and a safer Reliability line.";
     }
     if (forSpeed === "marathon") {
       return "Marathon: 2 Moves each quarter, slower builds, tighter Budget, and one extra factory choice in each era.";
@@ -1052,7 +1062,10 @@ export function openMotorWorks(opts: MountOpts): void {
     const nudge = coachNudge(state);
     const nudgeOn = nudge.movesLeft && !state.rud && !state.pendingEvent;
     const watchGauge = step?.step === "watch" ? changedGauge : null;
-    const race = timelineRace(state);
+    const race = timelineRace(state, readSpeedBest(state.speed));
+    const lean = leanStreakOf(state);
+    const qualifyFire = isQualificationFire(state);
+    const firePreview = classifyFire(state, pushHarder);
     root.innerHTML = `
       <div class="mw-shell mw-play">
         <header class="mw-top mw-play-top">
@@ -1088,16 +1101,22 @@ export function openMotorWorks(opts: MountOpts): void {
                     (mark) => `<span class="mw-race-qual" data-race-qual="${mark.era}" data-quarter="${mark.quarterIndex}" style="left:${mark.percent}%" aria-label="You qualified ${mark.motor} in ${formatQuarter(mark.quarterIndex)}"></span>`,
                   )
                   .join("")}
+                ${
+                  race.ghostPercent != null
+                    ? `<span class="mw-race-marker mw-race-ghost" data-race-ghost data-percent="${race.ghostPercent}" style="left:${race.ghostPercent}%" aria-label="Personal best ghost">Best</span>`
+                    : ""
+                }
                 <span class="mw-race-marker mw-race-spacex" data-race-spacex data-quarter="${race.quarterIndex}" data-percent="${race.spacexPercent}" style="left:${race.spacexPercent}%" aria-label="SpaceX now, ${formatQuarter(race.quarterIndex)}, ${race.spacexByNow}">SpaceX</span>
-                <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${formatQuarter(race.quarterIndex)}, ${race.youMotor}">You</span>
+                <span class="mw-race-marker mw-race-you" data-race-you data-quarter="${race.quarterIndex}" data-percent="${race.youPercent}" style="left:${race.youPercent}%" aria-label="You now, ${race.youMotor}, build progress">You</span>
               </div>
               <p class="mw-race-you-label">You: ${race.youMotor}</p>
               <p class="mw-race-spacex-label">SpaceX by now: ${race.spacexByNow}</p>
-              <p class="mw-race-delta">${deltaLabel(delta)}</p>
+              <p class="mw-race-delta">${era.motor} date: ${deltaLabel(delta)}</p>
+              <p class="mw-race-callout" id="mw-race-callout">${race.callout}</p>
             </section>
             <div class="mw-stand">
               <p class="mw-fig-badge mw-fig-stand">${era.figLabel}</p>
-              <div class="mw-cutaway">
+              <div class="mw-cutaway ${lean > 0 ? `is-lean-${lean}` : ""}">
                 <div class="mw-plate">
                   <img class="mw-plate-img" src="${plateSrc}" width="864" height="1152" alt="Patent cutaway of the ${era.motor} motor on the test stand" />
                   ${PARTS.map((part) => {
@@ -1217,6 +1236,15 @@ export function openMotorWorks(opts: MountOpts): void {
                   : ""
               }
             </div>
+            ${
+              lean > 0 || state.overdriveFlash || state.lineJam
+                ? `<div class="mw-combo-row" aria-live="polite">
+              ${lean > 0 ? `<span class="mw-lean-badge" id="mw-lean-badge">Lean Streak x${lean}</span>` : ""}
+              ${state.overdriveFlash ? `<span class="mw-overdrive-badge" id="mw-overdrive-badge">OVERDRIVE!</span>` : ""}
+              ${state.lineJam ? `<span class="mw-jam-badge" id="mw-jam-badge">Line jam — Delete spares first!</span>` : ""}
+            </div>`
+                : ""
+            }
             <div class="mw-status-row">
               <p class="mw-status" id="mw-status" aria-live="polite">${status}</p>
             </div>
@@ -1230,11 +1258,18 @@ export function openMotorWorks(opts: MountOpts): void {
                 .map((id) => {
                   const copy = eraCardCopy(state.era, id);
                   const usable = cardIsUsable(state, id);
+                  const spareWarn =
+                    id === "automate" && automateNeedsSparesGone(state)
+                      ? `<em class="mw-card-warn">Delete spares first!</em>`
+                      : "";
                   return `<div class="mw-card-wrap">
-                    <button type="button" class="mw-card ${step?.step === "pick" && usable ? "is-coach" : ""}" data-card="${id}" aria-disabled="${usable ? "false" : "true"}">
+                    <button type="button" class="mw-card ${step?.step === "pick" && usable ? "is-coach" : ""} ${
+                      id === "automate" && automateNeedsSparesGone(state) ? "is-warn" : ""
+                    }" data-card="${id}" aria-disabled="${usable ? "false" : "true"}">
                       <small>${copy.family}</small>
                       <strong>${copy.title}</strong>
                       <span>${copy.blurb}</span>
+                      ${spareWarn}
                     </button>
                   </div>`;
                 })
@@ -1247,9 +1282,31 @@ export function openMotorWorks(opts: MountOpts): void {
                   ? `<p class="mw-restore-banner" id="mw-restore-banner">${RESTORE_BANNER_COPY}</p>`
                   : ""
               }
+              ${
+                ctaRestore
+                  ? ""
+                  : `<div class="mw-fire-tools">
+                <div class="mw-pressure ${holdingFire ? "is-holding" : ""} ${qualifyFire ? "is-qualify" : ""}" id="mw-pressure" aria-hidden="true">
+                  <span class="mw-pressure-label">${qualifyFire ? "Qualification Fire" : "Hold to Fire"}</span>
+                  <i class="mw-pressure-needle"></i>
+                </div>
+                <button type="button" class="mw-push-harder ${pushHarder ? "is-on" : ""}" id="mw-push-harder" aria-pressed="${pushHarder ? "true" : "false"}">
+                  Push It Harder
+                </button>
+                <p class="mw-fire-preview">${
+                  qualifyFire
+                    ? "Qualification Fire — this burn can lock in the motor."
+                    : firePreview === "close"
+                      ? "Spare parts or thin Reliability: this could be a Close Call."
+                      : firePreview === "blowup"
+                        ? "Reliability is too low. This burn can Blow-Up."
+                        : "Reliability looks ready for a Clean Burn."
+                }</p>
+              </div>`
+              }
               <button type="button" class="mw-primary mw-cta ${step?.step === "hotfire" ? "is-coach" : ""} ${
                 ctaRestore ? "is-restore" : ""
-              }" id="mw-cta" ${
+              } ${qualifyFire && !ctaRestore ? "is-qualify" : ""} ${holdingFire ? "is-holding" : ""}" id="mw-cta" ${
                 ctaRestore ? (canRestorePart(state) ? "" : "disabled") : canHotFire(state) ? "" : "disabled"
               }>
                 ${ctaRestore ? "Restore Part" : "Hot-Fire"}
@@ -1272,6 +1329,7 @@ export function openMotorWorks(opts: MountOpts): void {
     if (plateImg) bindPlate(plateImg, state.era);
     bindEventCard();
     bindAssemblyReplay();
+    bindFireTools();
     paintGaugePops();
     paintYankFlight();
 
@@ -1303,7 +1361,9 @@ export function openMotorWorks(opts: MountOpts): void {
             playMotorCue("partDelete");
             motorHaptic("partDelete");
             if (card === "automate" && wasted) {
-              status = "Locked-In Waste: robots stacked on a spare part that was still there.";
+              status = "Line jam! Delete spares first! The factory can recover.";
+            } else if (next.overdriveFlash) {
+              status = "OVERDRIVE! The 5-step chain just boosted Build and Thrust.";
             } else if (card === "factory") {
               status = "Line unjammed. Flow is how fast the factory can work.";
             } else {
@@ -1355,11 +1415,12 @@ export function openMotorWorks(opts: MountOpts): void {
         const beforeEra = state.era;
         const beforeRud = state.rud;
         const beforeQuarter = state.quarterIndex;
-        const next = hotFire(state);
+        const next = hotFire(state, { pushHarder });
         if (next === state) return;
         const didRud = next.rud && !beforeRud;
         const qualified = next.era !== beforeEra || next.phase === "victory";
         firing = !didRud;
+        holdingFire = false;
         queueGaugePops(before, next);
         state = next;
         deletedPartThisTurn = false;
@@ -1406,7 +1467,11 @@ export function openMotorWorks(opts: MountOpts): void {
             return;
           }
           queueHotFireCallouts(before, next);
-          status = `Hot-Fire done. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
+          if (next.lastFireOutcome === "close") {
+            status = `Close Call. Held together! ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
+          } else {
+            status = `Clean Burn. ${formatQuarter(state.quarterIndex)}. ${movesReadyLabel(state.ap)}`;
+          }
         }
         if (state.pendingEvent) {
           const pending = decisionEvent(state.pendingEvent.kind, state.pendingEvent.era);
@@ -1424,6 +1489,40 @@ export function openMotorWorks(opts: MountOpts): void {
       },
       { signal },
     );
+  };
+
+  const bindFireTools = () => {
+    const pushBtn = root.querySelector<HTMLButtonElement>("#mw-push-harder");
+    pushBtn?.addEventListener(
+      "click",
+      () => {
+        unlockMotorAudio();
+        pushHarder = !pushHarder;
+        status = pushHarder
+          ? "Push It Harder is on. Reliability drops, Build can surge."
+          : "Push It Harder is off. Safer burn, smaller Build gain.";
+        render();
+      },
+      { signal },
+    );
+    const cta = root.querySelector<HTMLButtonElement>("#mw-cta");
+    if (!cta || state.rud) return;
+    const startHold = () => {
+      if (!canHotFire(state) || firing) return;
+      holdingFire = true;
+      root.classList.add("is-holding-fire");
+      const needle = root.querySelector(".mw-pressure-needle");
+      needle?.classList.add("is-shaking");
+    };
+    const endHold = () => {
+      holdingFire = false;
+      root.classList.remove("is-holding-fire");
+      root.querySelector(".mw-pressure-needle")?.classList.remove("is-shaking");
+    };
+    cta.addEventListener("pointerdown", startHold, { signal });
+    cta.addEventListener("pointerup", endHold, { signal });
+    cta.addEventListener("pointerleave", endHold, { signal });
+    cta.addEventListener("pointercancel", endHold, { signal });
   };
 
   const applyRestorePart = () => {
@@ -1521,7 +1620,7 @@ export function openMotorWorks(opts: MountOpts): void {
       scrapCount += 1;
       const pos = nodePos(state.era, id);
       startPayoff("spareYank", { partId: id, x: pos.x, y: pos.y });
-      status = spareYankStatus(part.name);
+      status = `${spareYankStatus(part.name)} Lean Streak x${leanStreakOf(state)}.`;
     }
     render();
   };
@@ -1682,9 +1781,13 @@ export function openMotorWorks(opts: MountOpts): void {
     const delta = victoryDelta(state) ?? ERA5_BENCHMARK_QUARTER - q;
     writeFinishedRun(state);
     const best = readSpeedBest(state.speed);
+    const partsBadge =
+      best?.fewestParts != null
+        ? ` · Leanest Motor: ${best.fewestParts} parts`
+        : ` · Leanest Motor: ${state.fewestParts} parts`;
     const bestLine = best
-      ? `Speed record on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}`
-      : `Speed record on ${SPEEDS[state.speed].label}: this run`;
+      ? `Speed record on ${SPEEDS[state.speed].label}: ${formatQuarter(best.bestQuarterIndex)} · ${deltaLabel(best.bestDeltaQuarters)}${partsBadge}`
+      : `Speed record on ${SPEEDS[state.speed].label}: this run${partsBadge}`;
     const stats = missionWallStats(
       launchRecords,
       state.fiveStep.deleted,

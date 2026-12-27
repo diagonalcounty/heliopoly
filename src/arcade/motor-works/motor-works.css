@@ -383,6 +383,22 @@
   font-variant-numeric: tabular-nums;
 }
 
+#motor-works-root .mw-race-callout {
+  margin: 3px 0 0;
+  color: #ffe7a8;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+#motor-works-root .mw-race-ghost {
+  top: 24px;
+  color: #c5d0ea;
+  border-style: dashed;
+  opacity: 0.9;
+  z-index: 2;
+}
+
 #motor-works-root .mw-gauges {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -628,6 +644,65 @@
   min-width: 0;
 }
 
+#motor-works-root .mw-combo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 0;
+  margin: 4px 0 0;
+}
+
+#motor-works-root .mw-lean-badge,
+#motor-works-root .mw-overdrive-badge,
+#motor-works-root .mw-jam-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+#motor-works-root .mw-lean-badge {
+  color: #9ad7b0;
+}
+
+#motor-works-root .mw-overdrive-badge {
+  color: #ffe7a8;
+  background: #2a2410;
+}
+
+#motor-works-root .mw-jam-badge {
+  color: #ffd0d6;
+  background: #2a1418;
+}
+
+#motor-works-root .mw-cutaway.is-lean-1 .mw-plate-img {
+  filter: saturate(0.92) brightness(1.04);
+}
+
+#motor-works-root .mw-cutaway.is-lean-2 .mw-plate-img {
+  filter: saturate(0.84) brightness(1.08);
+}
+
+#motor-works-root .mw-cutaway.is-lean-3 .mw-plate-img {
+  filter: saturate(0.76) brightness(1.12);
+}
+
+#motor-works-root .mw-card-warn {
+  display: block;
+  margin-top: 2px;
+  color: #ffd0d6;
+  font-size: 0.62rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+#motor-works-root .mw-card.is-warn {
+  border-color: #ff6b7a;
+}
+
 #motor-works-root .mw-card-wrap {
   position: relative;
   min-width: 0;
@@ -770,6 +845,7 @@
   position: static;
   align-self: flex-start;
   flex: 0 0 auto;
+  z-index: 1;
 }
 
 #motor-works-root .mw-cutaway {
@@ -810,8 +886,11 @@
 
 #motor-works-root .mw-node {
   position: absolute;
+  box-sizing: border-box;
   width: 44px;
   height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   margin: 0;
   padding: 0;
   transform: translate(-50%, -50%);
@@ -950,6 +1029,90 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 6px;
+}
+
+#motor-works-root .mw-fire-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+#motor-works-root .mw-pressure {
+  position: relative;
+  min-height: 44px;
+  padding: 6px 10px 8px;
+  border: 1px solid #2a3555;
+  background: #10182c;
+  overflow: hidden;
+}
+
+#motor-works-root .mw-pressure-label {
+  display: block;
+  color: #9aa8c7;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+#motor-works-root .mw-pressure-needle {
+  display: block;
+  width: 3px;
+  height: 18px;
+  margin: 6px 0 0 18px;
+  background: #ffc857;
+  transform-origin: bottom center;
+  transform: rotate(-28deg);
+  box-shadow: 0 0 0 1px #2a2410;
+}
+
+#motor-works-root .mw-pressure.is-holding .mw-pressure-needle,
+#motor-works-root.is-holding-fire .mw-pressure-needle,
+#motor-works-root .mw-pressure-needle.is-shaking {
+  animation: mw-needle 0.18s linear infinite;
+}
+
+#motor-works-root .mw-pressure.is-qualify {
+  border-color: #ffc857;
+}
+
+#motor-works-root .mw-push-harder {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 10px;
+  border: 1px solid #6ec8ff;
+  background: #10182c;
+  color: #d7e6ff;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+#motor-works-root .mw-push-harder.is-on {
+  border-color: #ffc857;
+  color: #1a1408;
+  background: #ffc857;
+}
+
+#motor-works-root .mw-fire-preview {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #c5d0ea;
+  font-size: 0.7rem;
+}
+
+#motor-works-root .mw-cta.is-qualify {
+  box-shadow: 0 0 0 1px #ffc857;
+}
+
+@keyframes mw-needle {
+  0% { transform: rotate(-34deg); }
+  50% { transform: rotate(18deg); }
+  100% { transform: rotate(-22deg); }
+}
+
+#motor-works-root.is-reduced-motion .mw-pressure-needle,
+#motor-works-root.is-paused .mw-pressure-needle {
+  animation: none;
 }
 
 #motor-works-root .mw-cta {
@@ -1959,6 +2122,10 @@
     top: 29px;
   }
 
+  #motor-works-root .mw-race-ghost {
+    top: 18px;
+  }
+
   #motor-works-root .mw-race-spacex {
     top: 40px;
   }
@@ -2029,34 +2196,43 @@
   }
 
   #motor-works-root .mw-race-track {
-    height: 48px;
+    height: 64px;
     margin: 0 12px;
   }
 
   #motor-works-root .mw-race-track::before {
-    top: 28px;
+    top: 36px;
   }
 
   #motor-works-root .mw-race-pin {
-    top: 10px;
+    top: 14px;
   }
 
   #motor-works-root .mw-race-pin[data-race-pin="2"],
   #motor-works-root .mw-race-pin[data-race-pin="4"] {
-    top: 2px;
+    top: 4px;
   }
 
   #motor-works-root .mw-race-qual {
-    top: 25px;
+    top: 33px;
+  }
+
+  #motor-works-root .mw-race-you {
+    top: 0;
+  }
+
+  #motor-works-root .mw-race-ghost {
+    top: 22px;
   }
 
   #motor-works-root .mw-race-spacex {
-    top: 34px;
+    top: 46px;
   }
 
   #motor-works-root .mw-race-you-label,
   #motor-works-root .mw-race-spacex-label,
-  #motor-works-root .mw-race-delta {
+  #motor-works-root .mw-race-delta,
+  #motor-works-root .mw-race-callout {
     display: inline;
     margin: 0 8px 0 0;
     font-size: 0.68rem;
@@ -2093,6 +2269,20 @@
 
   #motor-works-root .mw-action-dock {
     margin-top: auto;
+  }
+
+  #motor-works-root .mw-fire-preview {
+    display: block;
+    font-size: 0.62rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #motor-works-root .mw-pressure {
+    min-height: 36px;
+    padding: 4px 8px;
   }
 
   #motor-works-root.is-inspecting .mw-stand {

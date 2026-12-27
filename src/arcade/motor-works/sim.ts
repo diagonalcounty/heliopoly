@@ -37,6 +37,19 @@ export type GameSpeed = "quick" | "standard" | "marathon";
 export type EraId = 1 | 2 | 3 | 4 | 5;
 export type RunPhase = "playing" | "victory";
 export type FiveStepGrade = "A" | "B" | "C" | "D" | "F";
+export type FireOutcome = "clean" | "close" | "blowup" | "qualify";
+export type ChainStep = 0 | 1 | 2 | 3 | 4;
+
+export const LEAN_STREAK_BUILD_BONUS = 1;
+export const OVERDRIVE_BUILD_BONUS = 10;
+export const OVERDRIVE_THRUST_BONUS = 8;
+export const PUSH_HARDER_RELIABILITY_COST = 10;
+export const PUSH_HARDER_BUILD_SURGE = 12;
+export const CLOSE_CALL_RELIABILITY_BAND = 15;
+export const LINE_JAM_FLOW_FLOOR = 1;
+export const AUTOMATE_JAM_FLOW_HIT = 4;
+export const QUICK_STRONG_RUN_MIN_QUARTERS = 10;
+export const QUICK_STRONG_RUN_MAX_QUARTERS = 12;
 
 export interface SpeedParams {
   id: GameSpeed;
@@ -54,7 +67,7 @@ export const SPEEDS: Record<GameSpeed, SpeedParams> = {
     id: "quick",
     label: "Quick",
     apPerQuarter: 3,
-    eraBuildCost: 0.75,
+    eraBuildCost: 0.7,
     startBudget: 120,
     incomePerQuarter: 20,
     safeReliability: 35,
@@ -140,6 +153,13 @@ export interface MotorWorksState {
   firedMainEvents: EraId[];
   firedMarathonEvents: EraId[];
   pendingEvent: PendingEvent | null;
+  leanStreak: number;
+  stepChain: ChainStep;
+  lineJam: boolean;
+  lastFireOutcome: FireOutcome | null;
+  partsDeletedTotal: number;
+  fewestParts: number;
+  overdriveFlash: boolean;
 }
 
 export const ERAS: readonly EraBenchmark[] = [
@@ -240,6 +260,13 @@ function cloneState(state: MotorWorksState): MotorWorksState {
     firedMainEvents: state.firedMainEvents.slice(),
     firedMarathonEvents: state.firedMarathonEvents.slice(),
     pendingEvent: state.pendingEvent ? { ...state.pendingEvent } : null,
+    leanStreak: state.leanStreak ?? 0,
+    stepChain: (state.stepChain ?? 0) as ChainStep,
+    lineJam: !!state.lineJam,
+    lastFireOutcome: state.lastFireOutcome ?? null,
+    partsDeletedTotal: state.partsDeletedTotal ?? 0,
+    fewestParts: state.fewestParts ?? PARTS.length,
+    overdriveFlash: !!state.overdriveFlash,
   };
 }
 
@@ -296,8 +323,36 @@ export function deletionCount(state: MotorWorksState): number {
   return state.deletedParts.length;
 }
 
+export function optionalDeletionCount(state: MotorWorksState): number {
+  return state.deletedParts.filter((id) => partDef(id)?.optional).length;
+}
+
+export function remainingSpareCount(state: MotorWorksState): number {
+  return OPTIONAL_PART_IDS.filter((id) => !state.deletedParts.includes(id)).length;
+}
+
+export function partsOnMotor(state: MotorWorksState): number {
+  return PARTS.length - state.deletedParts.length;
+}
+
+export function leanStreakOf(state: MotorWorksState): number {
+  return optionalDeletionCount(state);
+}
+
 export function progressBonus(state: MotorWorksState): number {
   return deletionCount(state) * DELETION_PROGRESS_BONUS;
+}
+
+export function leanBuildBonus(state: MotorWorksState): number {
+  return leanStreakOf(state) * LEAN_STREAK_BUILD_BONUS;
+}
+
+export function automateNeedsSparesGone(state: MotorWorksState): boolean {
+  return deletionCount(state) < 1;
+}
+
+export function isQualificationFire(state: MotorWorksState): boolean {
+  return gatesMet(state);
 }
 
 export function gatesMet(state: MotorWorksState): boolean {
@@ -362,6 +417,13 @@ export function createInitialState(
     firedMainEvents: [],
     firedMarathonEvents: [],
     pendingEvent: null,
+    leanStreak: 0,
+    stepChain: 0,
+    lineJam: false,
+    lastFireOutcome: null,
+    partsDeletedTotal: 0,
+    fewestParts: PARTS.length,
+    overdriveFlash: false,
   };
 }
 
@@ -379,7 +441,33 @@ function applyProgressGain(state: MotorWorksState, baseGain: number): number {
     baseGain,
     speedParamsOf(state).eraBuildCost,
   );
-  return clampGauge(state.progress + scaled + progressBonus(state));
+  return clampGauge(
+    state.progress + scaled + progressBonus(state) + leanBuildBonus(state),
+  );
+}
+
+function resetChain(state: MotorWorksState): void {
+  state.stepChain = 0;
+}
+
+function noteChain(state: MotorWorksState, expected: ChainStep, next: ChainStep): void {
+  state.stepChain = state.stepChain === expected ? next : next === 1 ? 1 : 0;
+}
+
+function refreshLean(state: MotorWorksState): void {
+  state.leanStreak = leanStreakOf(state);
+}
+
+function noteParts(state: MotorWorksState): void {
+  const remaining = partsOnMotor(state);
+  if (remaining < state.fewestParts) state.fewestParts = remaining;
+}
+
+function triggerOverdrive(state: MotorWorksState): void {
+  state.thrust = clampGauge(state.thrust + OVERDRIVE_THRUST_BONUS);
+  state.progress = applyProgressGain(state, OVERDRIVE_BUILD_BONUS);
+  state.overdriveFlash = true;
+  state.stepChain = 0;
 }
 
 function firedList(
@@ -452,6 +540,8 @@ export function playResources(state: MotorWorksState): MotorWorksState {
   if (!next) return state;
   next.thrust = clampGauge(next.thrust + 8);
   next.progress = applyProgressGain(next, 10);
+  next.overdriveFlash = false;
+  resetChain(next);
   return next;
 }
 
@@ -460,6 +550,9 @@ export function playFactory(state: MotorWorksState): MotorWorksState {
   if (!next) return state;
   next.flow = clampGauge(next.flow + 8);
   next.progress = applyProgressGain(next, 12);
+  next.lineJam = false;
+  next.overdriveFlash = false;
+  resetChain(next);
   return next;
 }
 
@@ -469,6 +562,8 @@ export function playQuestion(state: MotorWorksState): MotorWorksState {
   next.reliability = clampGauge(next.reliability + 4);
   next.progress = applyProgressGain(next, 4);
   next.fiveStep.question += 1;
+  next.overdriveFlash = false;
+  noteChain(next, 0, 1);
   return next;
 }
 
@@ -478,6 +573,8 @@ export function playSimplify(state: MotorWorksState): MotorWorksState {
   next.flow = clampGauge(next.flow + 4);
   next.progress = applyProgressGain(next, 8);
   next.fiveStep.simplify += 1;
+  next.overdriveFlash = false;
+  noteChain(next, 2, 3);
   return next;
 }
 
@@ -487,20 +584,28 @@ export function playAccelerate(state: MotorWorksState): MotorWorksState {
   next.flow = clampGauge(next.flow + 6);
   next.progress = applyProgressGain(next, 10);
   next.fiveStep.accelerate += 1;
+  next.overdriveFlash = false;
+  noteChain(next, 3, 4);
   return next;
 }
 
 export function playAutomate(state: MotorWorksState): MotorWorksState {
   const next = spendCard(state, 12);
   if (!next) return state;
+  next.overdriveFlash = false;
   if (deletionCount(next) >= 1) {
     next.flow = clampGauge(next.flow + 12);
     next.progress = applyProgressGain(next, 15);
     next.fiveStep.automate += 1;
+    next.lineJam = false;
+    if (next.stepChain === 4) triggerOverdrive(next);
+    else resetChain(next);
   } else {
-    next.flow = clampGauge(next.flow - 6);
+    next.flow = Math.max(LINE_JAM_FLOW_FLOOR, next.flow - AUTOMATE_JAM_FLOW_HIT);
     next.progress = applyProgressGain(next, 0);
     next.fiveStep.lockedInWaste += 1;
+    next.lineJam = true;
+    resetChain(next);
   }
   return next;
 }
@@ -578,10 +683,17 @@ export function deletePart(
     next.flow = clampGauge(next.flow + 6);
     next.reliability = clampGauge(next.reliability - 8);
     next.fiveStep.deleted += 1;
+    next.partsDeletedTotal += 1;
+    next.lineJam = false;
+    refreshLean(next);
+    noteParts(next);
+    noteChain(next, 1, 2);
   } else {
     next.reliability = 0;
     next.rud = true;
+    resetChain(next);
   }
+  next.overdriveFlash = false;
   return next;
 }
 
@@ -592,24 +704,75 @@ function advanceQuarter(state: MotorWorksState): void {
   state.budget += params.incomePerQuarter;
 }
 
-export function hotFire(state: MotorWorksState): MotorWorksState {
+export interface HotFireOptions {
+  pushHarder?: boolean;
+}
+
+export function fireReliability(
+  state: MotorWorksState,
+  pushHarder = false,
+): number {
+  const raw = pushHarder
+    ? state.reliability - PUSH_HARDER_RELIABILITY_COST
+    : state.reliability;
+  return clampGauge(raw);
+}
+
+export function classifyFire(
+  state: MotorWorksState,
+  pushHarder = false,
+): FireOutcome {
+  const params = speedParamsOf(state);
+  const reliability = fireReliability(state, pushHarder);
+  if (reliability < params.safeReliability) return "blowup";
+  if (gatesMet(state)) return "qualify";
+  if (
+    reliability < params.safeReliability + CLOSE_CALL_RELIABILITY_BAND ||
+    remainingSpareCount(state) >= 2
+  ) {
+    return "close";
+  }
+  return "clean";
+}
+
+export function hotFire(
+  state: MotorWorksState,
+  options: HotFireOptions = {},
+): MotorWorksState {
   if (state.phase !== "playing") return state;
   if (state.rud) return state;
   if (eventPaused(state)) return state;
 
   const next = cloneState(state);
   const params = speedParamsOf(next);
+  const pushHarder = !!options.pushHarder;
+  next.overdriveFlash = false;
+
+  if (pushHarder) {
+    next.reliability = fireReliability(next, true);
+  }
 
   if (next.reliability < params.safeReliability) {
     next.reliability = clampGauge(next.reliability - 10);
     next.progress = clampGauge(next.progress - 15);
     next.rud = true;
+    next.lastFireOutcome = "blowup";
+    resetChain(next);
     advanceQuarter(next);
     queueQuarterEventsInPlace(next);
     return next;
   }
 
+  if (pushHarder) {
+    next.progress = applyProgressGain(next, PUSH_HARDER_BUILD_SURGE);
+  }
+
+  const outcome = classifyFire(next, false);
+  next.lastFireOutcome = outcome === "qualify" ? "qualify" : outcome;
+
   if (gatesMet(next)) {
+    next.lastFireOutcome = "qualify";
+    noteParts(next);
     next.qualificationQuarters[next.era] = next.quarterIndex;
     next.motorsBuilt += 1;
     if (next.era === 5) {
@@ -619,6 +782,9 @@ export function hotFire(state: MotorWorksState): MotorWorksState {
     next.era = (next.era + 1) as EraId;
     next.progress = 0;
     next.deletedParts = [];
+    next.leanStreak = 0;
+    next.lineJam = false;
+    resetChain(next);
   }
 
   advanceQuarter(next);
@@ -633,10 +799,17 @@ export function restorePart(state: MotorWorksState): MotorWorksState {
 
   const next = cloneState(state);
   if (next.deletedParts.length > 0) {
-    next.deletedParts.pop();
+    const restored = next.deletedParts.pop();
+    if (restored != null && partDef(restored)?.optional) {
+      next.partsDeletedTotal = Math.max(0, next.partsDeletedTotal - 1);
+    }
   }
   next.reliability = clampGauge(next.reliability + 15);
   next.rud = false;
+  next.lineJam = false;
+  refreshLean(next);
+  resetChain(next);
+  next.overdriveFlash = false;
   return next;
 }
 

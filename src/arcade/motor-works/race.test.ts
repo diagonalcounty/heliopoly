@@ -12,9 +12,13 @@ import {
 } from "./sim";
 import {
   eraCardCopy,
+  personalBestGhostPercent,
+  raceCallout,
   racePercent,
   spacexByNow,
+  spacexRacePercent,
   timelineRace,
+  youRacePercent,
 } from "./race";
 
 let failed = 0;
@@ -112,7 +116,9 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
   const start = timelineRace(createInitialState());
   assert(start.quarterIndex === 0, "start race is quarter 0");
   assert(start.youPercent === 0, "You marker starts at 0%");
-  assert(start.spacexPercent === 0, "SpaceX marker starts at 0% on the same calendar");
+  assert(start.spacexPercent === 0, "SpaceX marker starts at 0% on the historical calendar");
+  assert(start.ghostPercent == null, "start has no personal-best ghost");
+  assert(start.callout === "Neck and neck", "start callout is Neck and neck");
   assert(start.youMotor === "Merlin 1A", "You start on Merlin 1A");
   assert(start.spacexByNow === "No engine yet", "start label is No engine yet");
   assert(start.pins.length === 5, "race has 5 SpaceX pins");
@@ -126,8 +132,10 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
 
 {
   const atMerlin = timelineRace({ ...createInitialState(), quarterIndex: 16 });
-  assert(almostEqual(atMerlin.youPercent, (16 / 97) * 100), "You at Q1 2006 uses the locked percent");
+  assert(atMerlin.youPercent === 0, "You stay at 0% until engine Build advances");
+  assert(almostEqual(atMerlin.spacexPercent, (16 / 97) * 100), "SpaceX at Q1 2006 follows the historical calendar");
   assert(atMerlin.spacexByNow === "Merlin 1A", "Q1 2006 SpaceX by now is Merlin 1A");
+  assert(atMerlin.youPercent !== atMerlin.spacexPercent, "You and SpaceX markers move independently");
 }
 
 {
@@ -138,9 +146,39 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
 
 {
   const pastEnd = timelineRace({ ...createInitialState(), quarterIndex: 140, era: 5 });
-  assert(almostEqual(pastEnd.youPercent, 100), "You percent clamps past quarter 97");
+  assert(almostEqual(pastEnd.youPercent, 80), "You at Era 5 with empty Build sit at 80%");
   assert(almostEqual(pastEnd.spacexPercent, 100), "SpaceX percent clamps past quarter 97");
   assert(pastEnd.spacexByNow === "Raptor 3", "clamped late date still shows Raptor 3");
+}
+
+{
+  const building = timelineRace({
+    ...createInitialState(),
+    era: 2,
+    progress: 50,
+    quarterIndex: 10,
+  });
+  assert(almostEqual(building.youPercent, 30), "Era 2 at 50% Build puts You at 30%");
+  assert(almostEqual(building.spacexPercent, (10 / 97) * 100), "SpaceX still follows quarter 10");
+  assert(youRacePercent({ ...createInitialState(), phase: "victory", era: 5, progress: 100 }) === 100, "victory puts You at 100%");
+  assert(almostEqual(spacexRacePercent(46), (46 / 97) * 100), "SpaceX Merlin 1D pace uses the historical quarter");
+}
+
+{
+  const ghost = personalBestGhostPercent(
+    { bestQuarterIndex: 12, bestEraQuarterIndex: [2, 4, 6, 8, 12] },
+    2,
+  );
+  assert(ghost != null && ghost > 0, "ghost advances with the personal-best era marks");
+  const raced = timelineRace(
+    { ...createInitialState("quick"), progress: 80, quarterIndex: 2 },
+    { bestQuarterIndex: 12, bestEraQuarterIndex: [8, 16, 24, 32, 40] },
+  );
+  assert(raced.ghostPercent != null, "race bar receives a personal-best ghost");
+  assert(raced.callout === "New Record Pace!", "beating the ghost calls New Record Pace!");
+  assert(raceCallout(40, 38, null) === "Neck and neck", "close markers call Neck and neck");
+  assert(raceCallout(50, 20, null) === "Pulling ahead", "You ahead calls Pulling ahead");
+  assert(raceCallout(10, 30, null) === "SpaceX is catching up", "SpaceX ahead calls SpaceX is catching up");
 }
 
 {
@@ -154,7 +192,7 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
   assert(race.qualifiedMarks.length === 2, "two qualified eras leave two marks");
   assert(race.qualifiedMarks[0]?.era === 1, "first mark is Era 1");
   assert(race.qualifiedMarks[0]?.quarterIndex === 12, "Era 1 mark uses the recorded quarter");
-  assert(almostEqual(race.qualifiedMarks[0]?.percent ?? -1, (12 / 97) * 100), "Era 1 mark percent uses the formula");
+  assert(almostEqual(race.qualifiedMarks[0]?.percent ?? -1, 20), "Era 1 mark sits at 20% on the engine-progress bar");
   assert(race.qualifiedMarks[1]?.quarterIndex === 38, "Era 2 mark uses the recorded quarter");
   assert(race.youMotor === "Raptor 1", "You are building Raptor 1 after two quals");
   assert(race.spacexByNow === "Merlin 1A", "quarter 40 SpaceX by now is still Merlin 1A");

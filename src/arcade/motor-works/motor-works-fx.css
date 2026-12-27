@@ -170,8 +170,10 @@
 }
 
 #motor-works-root .mw-restore-stage {
-  min-width: 44px;
-  min-height: 44px;
+  box-sizing: border-box;
+  min-width: 45px;
+  min-height: 45px;
+  height: 45px;
   background: #ff6b7a;
   color: #1a0608;
   border-color: #ffd0d6;
