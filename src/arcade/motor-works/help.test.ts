@@ -47,16 +47,16 @@ assert(
 assert(
   HELP_TOPICS.question.sentence ===
     "This asks if a part is truly needed. If it is not, the motor gets more reliable.",
-  "Ask if needed keeps the locked Question Requirement sentence",
+  "Do We Need This? keeps the locked Question Requirement sentence",
 );
 assert(
   HELP_TOPICS.simplify.sentence ===
-    "Simplify means make the path simpler, so work moves faster.",
-  "Simplify sentence is locked",
+    "Cut the Extra Steps means drop work the motor does not need, so the factory moves faster.",
+  "Cut the Extra Steps sentence is locked",
 );
 assert(
   HELP_TOPICS.rud.sentence ===
-    "RUD means the motor blew up on the test stand. Put the part back before you fire again.",
+    "RUD means Rapid Unscheduled Disassembly — a Kaboom on the test stand. Put the part back and fire again.",
   "RUD sentence is locked",
 );
 assert(
@@ -66,8 +66,8 @@ assert(
 );
 assert(helpAriaLabel("thrust") === "What is Thrust?", "Thrust chip accessible name");
 assert(
-  helpAriaLabel("question") === "What is Ask if needed?",
-  "Ask if needed chip accessible name",
+  helpAriaLabel("question") === "What is Do We Need This?",
+  "Do We Need This chip accessible name",
 );
 assert(isHelpId("thrust") === true, "thrust is a help id");
 assert(isHelpId("nope") === false, "unknown help id is rejected");

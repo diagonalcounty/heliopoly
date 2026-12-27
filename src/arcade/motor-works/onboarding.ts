@@ -16,16 +16,16 @@ export interface GuideCoach {
 }
 
 export const GUIDE_WATCH_SENTENCE =
-  "Watch the numbers. That move changed the motor.";
+  "Look at the motor. That move just changed how it works.";
 export const GUIDE_SPARE_SENTENCE =
-  "Tap a gold spare part, then tap Remove Part.";
+  "Tap a gold spare part, then yank it into the scrap bin.";
 export const GUIDE_HOTFIRE_SENTENCE =
-  "Hot-Fire ends the quarter and moves the date forward.";
+  "Moves are spent. Hot-Fire the motor on the test stand.";
 export const GUIDE_DATE_SENTENCE =
-  "See if you are ahead of SpaceX's date for this engine.";
+  "Check the race bar. Are you ahead of SpaceX on this engine?";
 
 export function pickMovesSentence(moves: number): string {
-  return `Pick a move. You can make ${moves} this quarter.`;
+  return `Pick a card. You get ${moves} Moves this quarter.`;
 }
 
 export function isGuideDismissed(store?: KeyValueStore | null): boolean {

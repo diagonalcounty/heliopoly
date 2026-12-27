@@ -44,44 +44,44 @@ const ERA_IDS: EraId[] = [1, 2, 3, 4, 5];
 
 const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
   1: {
-    resources: "Hire crew",
-    factory: "Clear bottleneck",
-    question: "Ask if needed",
-    simplify: "Simplify",
-    accelerate: "Speed up",
-    automate: "Automate",
+    resources: "Bring In the Crew",
+    factory: "Unjam the Line",
+    question: "Do We Need This?",
+    simplify: "Cut the Extra Steps",
+    accelerate: "Full Throttle",
+    automate: "Robots On",
   },
   2: {
-    resources: "Add welders",
-    factory: "Clear weld queue",
-    question: "Ask if a bolt is needed",
-    simplify: "Simplify welds",
-    accelerate: "Speed up welding",
-    automate: "Automate welding",
+    resources: "Bring In Welders",
+    factory: "Unjam the Weld Queue",
+    question: "Need This Bolt?",
+    simplify: "Cut Extra Welds",
+    accelerate: "Full Throttle Welding",
+    automate: "Robots On Welding",
   },
   3: {
-    resources: "Add Raptor crew",
-    factory: "Clear pipe queue",
-    question: "Ask if a pipe is needed",
-    simplify: "Simplify pipes",
-    accelerate: "Speed up piping",
-    automate: "Automate pipes",
+    resources: "Bring In Raptor Crew",
+    factory: "Unjam the Pipe Queue",
+    question: "Need This Pipe?",
+    simplify: "Cut Extra Pipes",
+    accelerate: "Full Throttle Piping",
+    automate: "Robots On Pipes",
   },
   4: {
-    resources: "Add line crew",
-    factory: "Clear print queue",
-    question: "Ask if a shield is needed",
-    simplify: "Simplify the line",
-    accelerate: "Speed up printing",
-    automate: "Automate printing",
+    resources: "Bring In Line Crew",
+    factory: "Unjam the Print Queue",
+    question: "Need This Shield?",
+    simplify: "Cut Extra Line Steps",
+    accelerate: "Full Throttle Printing",
+    automate: "Robots On Printing",
   },
   5: {
-    resources: "Add finish crew",
-    factory: "Clear final queue",
-    question: "Ask if a cover is needed",
-    simplify: "Simplify the body",
-    accelerate: "Speed up finishing",
-    automate: "Automate finishing",
+    resources: "Bring In Finish Crew",
+    factory: "Unjam the Final Queue",
+    question: "Need This Cover?",
+    simplify: "Cut Extra Body Steps",
+    accelerate: "Full Throttle Finishing",
+    automate: "Robots On Finishing",
   },
 };
 
@@ -185,11 +185,11 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
 {
   assert(
     eraCardCopy(1, "resources").blurb === "Spend 10 Budget. Thrust goes up.",
-    "Era 1 Hire crew blurb matches #400",
+    "Era 1 Bring In the Crew blurb matches #400",
   );
   assert(
     eraCardCopy(1, "factory").blurb === "Spend 8 Budget. Flow goes up.",
-    "Era 1 Clear bottleneck blurb matches #400",
+    "Era 1 Unjam the Line blurb matches #400",
   );
   assert(
     eraCardCopy(2, "resources").blurb.includes("Thrust goes up"),
@@ -213,13 +213,13 @@ const LOCKED_TITLES: Record<EraId, Record<ActionCardId, string>> = {
   const start = createInitialState();
   const hired = playResources(start);
   const viaCard = playCard(start, "resources");
-  assert(hired.thrust === start.thrust + 8, "Hire crew still adds 8 Thrust");
-  assert(hired.budget === start.budget - 10, "Hire crew still spends 10 Budget");
+  assert(hired.thrust === start.thrust + 8, "Bring In the Crew still adds 8 Thrust");
+  assert(hired.budget === start.budget - 10, "Bring In the Crew still spends 10 Budget");
   assert(viaCard.thrust === hired.thrust, "playCard resources matches playResources");
   assert(viaCard.budget === hired.budget, "playCard resources keeps the same Budget cost");
   const factory = playCard(start, "factory");
-  assert(factory.flow === start.flow + 8, "Clear bottleneck still adds 8 Flow");
-  assert(factory.budget === start.budget - 8, "Clear bottleneck still spends 8 Budget");
+  assert(factory.flow === start.flow + 8, "Unjam the Line still adds 8 Flow");
+  assert(factory.budget === start.budget - 8, "Unjam the Line still spends 8 Budget");
 }
 
 if (failed > 0) {

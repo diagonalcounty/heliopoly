@@ -12,10 +12,10 @@ import {
 } from "./sim";
 
 export const REQUIRED_REMOVE_WARNING =
-  "Removing this will blow up the engine!";
+  "This part is required. Pulling it will Kaboom the motor!";
 
 export const RESTORE_BANNER_COPY =
-  "The engine blew up. Tap Restore Part to put it back.";
+  "Kaboom! That was a real rocket test. Tap Restore Part and try again.";
 
 export const RUD_BOOM_MS = 900;
 
