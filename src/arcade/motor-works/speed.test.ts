@@ -43,7 +43,7 @@ function cloneish(state: MotorWorksState): MotorWorksState {
 
 {
   assert(SPEEDS.quick.apPerQuarter === 3, "Quick AP per quarter is 3");
-  assert(SPEEDS.quick.eraBuildCost === 0.75, "Quick era build cost is 0.75");
+  assert(SPEEDS.quick.eraBuildCost === 0.7, "Quick era build cost is 0.7");
   assert(SPEEDS.quick.startBudget === 120, "Quick start Budget is 120");
   assert(SPEEDS.quick.incomePerQuarter === 20, "Quick income is 20");
   assert(SPEEDS.quick.safeReliability === 35, "Quick RUD line is Reliability < 35");
@@ -82,10 +82,10 @@ function cloneish(state: MotorWorksState): MotorWorksState {
 
 {
   assert(effectiveProgressGain(10, 1) === 10, "Standard multiplier leaves gain 10 unchanged");
-  assert(effectiveProgressGain(10, 0.75) === 13, "Quick floor(10 / 0.75) = 13");
-  assert(effectiveProgressGain(12, 0.75) === 16, "Quick floor(12 / 0.75) = 16");
-  assert(effectiveProgressGain(4, 0.75) === 5, "Quick floor(4 / 0.75) = 5");
-  assert(effectiveProgressGain(8, 0.75) === 10, "Quick floor(8 / 0.75) = 10");
+  assert(effectiveProgressGain(10, 0.7) === 14, "Quick floor(10 / 0.7) = 14");
+  assert(effectiveProgressGain(12, 0.7) === 17, "Quick floor(12 / 0.7) = 17");
+  assert(effectiveProgressGain(4, 0.7) === 5, "Quick floor(4 / 0.7) = 5");
+  assert(effectiveProgressGain(8, 0.7) === 11, "Quick floor(8 / 0.7) = 11");
   assert(effectiveProgressGain(10, 1.6) === 6, "Marathon floor(10 / 1.6) = 6");
   assert(effectiveProgressGain(12, 1.6) === 7, "Marathon floor(12 / 1.6) = 7");
   assert(effectiveProgressGain(4, 1.6) === 2, "Marathon floor(4 / 1.6) = 2");
@@ -96,18 +96,18 @@ function cloneish(state: MotorWorksState): MotorWorksState {
 
 {
   const quick = playResources(createInitialState("quick"));
-  assert(quick.progress === 13, "Quick Resources progress uses floor(10 / 0.75)");
+  assert(quick.progress === 14, "Quick Resources progress uses floor(10 / 0.7)");
   const marathon = playResources(createInitialState("marathon"));
   assert(marathon.progress === 6, "Marathon Resources progress uses floor(10 / 1.6)");
   const standard = playResources(createInitialState("standard"));
   assert(standard.progress === 10, "Standard Resources progress stays +10");
 
   const qFactory = playFactory(createInitialState("quick"));
-  assert(qFactory.progress === 16, "Quick Factory progress uses floor(12 / 0.75)");
+  assert(qFactory.progress === 17, "Quick Factory progress uses floor(12 / 0.7)");
   const mQuestion = playQuestion(createInitialState("marathon"));
   assert(mQuestion.progress === 2, "Marathon Question progress uses floor(4 / 1.6)");
   const qSimplify = playSimplify(createInitialState("quick"));
-  assert(qSimplify.progress === 10, "Quick Simplify progress uses floor(8 / 0.75)");
+  assert(qSimplify.progress === 11, "Quick Simplify progress uses floor(8 / 0.7)");
 }
 
 {
@@ -168,8 +168,8 @@ function cloneish(state: MotorWorksState): MotorWorksState {
   };
   const boosted = playResources(deleted);
   assert(
-    boosted.progress === 18,
-    "deletion bonus applies after the speed multiplier (13 + 5)",
+    boosted.progress === 20,
+    "deletion bonus applies after the speed multiplier (14 + 5 + Lean Streak 1)",
   );
 }
 
