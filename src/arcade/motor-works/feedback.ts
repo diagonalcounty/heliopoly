@@ -77,6 +77,26 @@ export function movesLeftLabel(n: number): string {
   return `${n} Moves left`;
 }
 
+/** Prominent counter above the action cards. */
+export function movesLeftPillLabel(n: number): string {
+  if (n === 1) return "1 Move Left";
+  return `${n} Moves Left`;
+}
+
+/** Fill 0–100 for a gauge bar aimed at the next-engine gate. */
+export function gaugeFillPercent(current: number, need: number): number {
+  if (need <= 0) return 100;
+  const pct = Math.round((current / need) * 100);
+  if (pct < 0) return 0;
+  if (pct > 100) return 100;
+  return pct;
+}
+
+export function gaugeNeedLabel(label: string, gateValue: EngineGate): string {
+  if (gateValue.met) return `${label} Ready`;
+  return `${label} ${gateValue.current} / ${gateValue.need}`;
+}
+
 export function movesReadyLabel(n: number): string {
   if (n === 1) return "1 Move ready";
   return `${n} Moves ready`;
